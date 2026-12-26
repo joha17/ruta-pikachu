@@ -1,12 +1,13 @@
 // Un bolsillo de la hoja: imagen (oficial o mía) con etiqueta, o la ficha en texto si no hay imagen.
 
 import { DEAL_LABEL } from '../model/box';
-import { isOwned, type Slot } from '../model/catalog';
+import { canon, isOwned, type Slot } from '../model/catalog';
 import { money, usd } from '../model/money';
 import { cardTitle } from '../model/shop';
-import type { BoxCard, CardDef, SheetDef } from '../model/types';
-import { alias, collection, prices } from '../store';
+import type { BoxCard, CardDef } from '../model/types';
+import { alias, collection, openKey, prices } from '../store';
 import { checkLoaded, markFailed, useArt } from './art';
+import { justGot } from './Celebrar';
 import { TrendMark } from './Trend';
 
 interface Props {
@@ -14,7 +15,6 @@ interface Props {
   k: string;
   card: CardDef | BoxCard;
   theme: string;
-  sheet?: SheetDef;
   slot?: Slot;
   /** «Ver completa»: todas como si las tuviera. */
   preview?: boolean;
@@ -26,7 +26,7 @@ interface Props {
   onPick: (key: string) => void;
 }
 
-export function Pocket({ k, card, theme, sheet, slot, preview, picked, dupe, checked, onPick }: Props) {
+export function Pocket({ k, card, theme, slot, preview, picked, dupe, checked, onPick }: Props) {
   const c = card as CardDef & BoxCard;
   const isBox = k.startsWith('b:');
   const ownReal = isOwned(alias.value, collection.value, k);
@@ -61,6 +61,7 @@ export function Pocket({ k, card, theme, sheet, slot, preview, picked, dupe, che
     art.src ? 'photo' : '',
     picked ? 'picked' : '',
     checked ? 'checked' : '',
+    justGot.value && !openKey.value && justGot.value === canon(alias.value, k) ? 'just' : '',
   ]
     .filter(Boolean)
     .join(' ');
@@ -68,7 +69,7 @@ export function Pocket({ k, card, theme, sheet, slot, preview, picked, dupe, che
   const label = `${selecting ? 'Seleccionar' : 'Abrir ficha de'} ${title}${isBox ? `, en la caja${deal ? `, ${DEAL_LABEL[deal].toLowerCase()}` : dupe ? ', repetida' : ''}` : ownReal ? ', la tienes' : ', te falta'}${price != null ? `, ${money(price)}` : ''}`;
   const tick = own && !preview ? <span class="tick" aria-hidden="true">✓</span> : null;
   const check = selecting ? <span class="selmark" aria-hidden="true">{checked ? '✓' : ''}</span> : null;
-  const midText = isBox ? (deal === 'trade' ? '⇄ Para cambiar' : deal === 'sell' ? '$ Para vender' : dupe ? 'Repetida' : 'En la caja') : preview ? 'En la hoja' : own ? c.mid || 'En tu carpeta' : '';
+  const midText = deal === 'trade' ? '⇄ Para cambiar' : deal === 'sell' ? '$ Para vender' : isBox && dupe ? 'Repetida' : '';
 
   if (art.src)
     return (
@@ -95,9 +96,9 @@ export function Pocket({ k, card, theme, sheet, slot, preview, picked, dupe, che
       </button>
     );
 
-  const sub = isBox ? c.rar || 'En la caja' : sheet && !sheet.fixed ? c.rar || sheet.name : c.sub;
-  const foot = isBox ? c.graded || (c.lang === 'ja' ? 'Japonés' : '') : c.foot;
-  const line = (sheet?.fixed ? c.num : [c.set, c.num].filter(Boolean).join(' · ')) || '';
+  // Sin imagen: solo lo que la identifica (nombre, número y precio); lo demás está en la ficha.
+  const foot = isBox ? c.graded || (c.lang === 'ja' ? 'Japonés' : '') : '';
+  const line = c.num || c.set || '';
   return (
     <button class={cls} data-key={k} aria-label={label} aria-pressed={checked} onClick={() => onPick(k)}>
       {check}
@@ -109,22 +110,18 @@ export function Pocket({ k, card, theme, sheet, slot, preview, picked, dupe, che
           <small>/{c.label.split('/')[1]}</small>
         </span>
       ) : (
-        <span class="nm">
-          {sub && <small>{sub}</small>}
-          {c.n}
-        </span>
+        <span class="nm">{c.n}</span>
       )}
       {midText && <span class={`mid${deal || dupe ? ` deal-${deal ?? 'dupe'}` : ''}`}>{midText}</span>}
       <span class="foot">
         {foot && <span>{foot}</span>}
         <span class="set">
-          {line && !c.noNum ? line : ''}
-          {line && !c.noNum ? ' · ' : ''}
-          <b class="px">
-            {money(price)}
-            <TrendMark k={k} />
-          </b>
+          {line}
         </span>
+        <b class="px">
+          {money(price)}
+          <TrendMark k={k} />
+        </b>
       </span>
     </button>
   );

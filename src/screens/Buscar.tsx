@@ -3,6 +3,7 @@
 import { TcgInfo } from '../ui/TcgInfo';
 import { PriceTrend, SearchTrend } from '../ui/Trend';
 import { Zoomable } from '../ui/Zoom';
+import { celebrate } from '../ui/Celebrar';
 import { go } from '../ui/router';
 import { signal } from '@preact/signals';
 import { Fragment, type ComponentChildren } from 'preact';
@@ -414,6 +415,7 @@ async function quickAdd(c: BrowseResult): Promise<void> {
     act((cc) => {
       if (!isOwned(alias.value, cc, key)) ops.toggle(cc, alias.value, key);
     });
+    celebrate(key);
     sayUndo(`✓ ${name ? cardTitle(name) : c.name}: marcada como conseguida.`, () =>
       act((cc) => {
         if (isOwned(alias.value, cc, key)) ops.toggle(cc, alias.value, key);
@@ -666,6 +668,7 @@ function Detalle({ c }: { c: BrowseResult }) {
                       act((cc) => {
                         if (!isOwned(alias.value, cc, key)) ops.toggle(cc, alias.value, key);
                       });
+                      celebrate(key);
                       return [key];
                     });
                     if (ok === 'added') setDone('Marcada como conseguida.');

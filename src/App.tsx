@@ -19,6 +19,7 @@ import { Alertas } from './screens/Alertas';
 import { Perfil } from './screens/Perfil';
 import { Seguir } from './screens/Siguiendo';
 import { Avatar } from './ui/Avatar';
+import { Celebration } from './ui/Celebrar';
 import { Binder } from './ui/Binder';
 import { FichaDialog } from './ui/Ficha';
 import { AsistenteDialog, AsistenteFab } from './ui/Asistente';
@@ -202,6 +203,7 @@ export function App() {
       <AsistenteDialog />
       <ShareDialog />
       <Binder />
+      <Celebration />
       {toast.value && (
         <div class={`toast${toast.value.ok ? '' : ' warn'}${toast.value.undo ? ' has-undo' : ''}`} role="status">
           <span>{toast.value.text}</span>

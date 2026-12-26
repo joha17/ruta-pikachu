@@ -181,6 +181,16 @@ export function sheetCount(alias: Record<string, string>, sheet: SheetDef, col: 
   return slots(sheet, col).filter((s) => isOwned(alias, col, s.key)).length;
 }
 
+/** Hojas completas donde se ve esta carta: las que se acaban de completar si la acabo de marcar. */
+export function sheetsCompletedBy(sheets: SheetDef[], col: Collection, key: string): SheetDef[] {
+  const alias = aliases(sheets);
+  const k = canon(alias, key);
+  return sheets.filter((sh) => {
+    const sl = slots(sh, col);
+    return sl.some((s) => canon(alias, s.key) === k) && sl.every((s) => isOwned(alias, col, s.key));
+  });
+}
+
 export interface Found {
   key: string;
   card: CardDef | BoxCard;
