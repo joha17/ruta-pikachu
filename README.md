@@ -24,6 +24,9 @@ npm run preview    # servir el build (prueba de PWA y sin conexión)
 - Claves de carta: `p:5`, `r:moltres`, `u:s1.c1` (hoja propia), `b:b1` (Caja). Son las mismas
   del Artifact, así que precios, fotos y favoritos siguen igual.
 
+- «Seleccionar varias» (en el «⋯» de una hoja o en la Caja): mueve o quita varias cartas de una vez, con
+  «Deshacer» (`src/model/bulk.ts`, `src/ui/Seleccion.tsx`).
+
 ## Respaldo
 
 - Pestaña **Respaldo**: «Descargar respaldo» (o «Compartir…» a Drive o correo en el celular) arma

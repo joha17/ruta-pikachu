@@ -21,6 +21,7 @@ import { currentSheet, showSheet } from '../ui/sheetView';
 import { sharing } from '../ui/Share';
 import { ValueChart } from '../ui/ValueChart';
 import { asistOpen } from '../ui/Asistente';
+import { SelBar, selected, selecting, startSelect, stopSelect, toggleSel } from '../ui/Seleccion';
 
 /** Hoja en modo «ordenar» y bolsillo elegido. */
 const arranging = signal('');
@@ -202,6 +203,7 @@ function SheetSection({ sh }: { sh: SheetDef }) {
   const miss = sumKeys(col, prices.value, alias.value, missKeys);
   const isArr = arranging.value === sh.id;
   const isPrev = previewing.value.has(sh.id);
+  const isSel = selecting.value === sh.id;
   const alts = sl.filter((s) => s.isAlt);
   const custom = !sh.fixed;
   // En las hojas fijas también se agregan cartas (van al final); el tope cuenta solo las agregadas.
@@ -211,7 +213,7 @@ function SheetSection({ sh }: { sh: SheetDef }) {
 
   type Cell = { kind: 'slot'; s: Slot } | { kind: 'add' } | { kind: 'blank' };
   const cells: Cell[] = sl.map((s) => ({ kind: 'slot', s }));
-  if (!isArr && !isPrev && (sl.length % POCKETS !== 0 || !sl.length)) cells.push({ kind: 'add' });
+  if (!isArr && !isPrev && !isSel && (sl.length % POCKETS !== 0 || !sl.length)) cells.push({ kind: 'add' });
   const pages: Cell[][] = [];
   for (let i = 0; i < cells.length; i += POCKETS) {
     const pg = cells.slice(i, i + POCKETS);
@@ -233,11 +235,13 @@ function SheetSection({ sh }: { sh: SheetDef }) {
     if (s.has(sh.id)) s.delete(sh.id);
     else {
       s.add(sh.id);
+      stopSelect();
       if (isArr) arranging.value = '';
     }
     previewing.value = s;
   };
   const toggleArrange = () => {
+    stopSelect();
     picked.value = '';
     arranging.value = isArr ? '' : sh.id;
     if (!isArr && isPrev) {
@@ -263,6 +267,16 @@ function SheetSection({ sh }: { sh: SheetDef }) {
       run: () => (formView.value = { kind: 'sheet', fixed: sh.id }),
     });
   if (sl.length) {
+    menu.push({
+      label: isSel ? 'Terminar de seleccionar' : 'Seleccionar varias',
+      run: () => {
+        if (isSel) return stopSelect();
+        arranging.value = '';
+        picked.value = '';
+        if (isPrev) togglePreview();
+        startSelect(sh.id);
+      },
+    });
     menu.push({
       label: 'Compartir hoja',
       run: () => (sharing.value = sh.id),
@@ -369,7 +383,8 @@ function SheetSection({ sh }: { sh: SheetDef }) {
                     slot={cell.s}
                     preview={isPrev}
                     picked={isArr && picked.value === cell.s.key}
-                    onPick={(k) => pick(sh, k)}
+                    checked={isSel ? selected.value.has(cell.s.slotKey) : undefined}
+                    onPick={(k) => (isSel ? toggleSel(cell.s.slotKey) : pick(sh, k))}
                   />
                 ) : cell.kind === 'add' ? (
                   <button
@@ -389,6 +404,7 @@ function SheetSection({ sh }: { sh: SheetDef }) {
           </div>
         ))}
       </div>
+      {isSel && <SelBar keys={sl.map((s) => s.slotKey)} sheet={sh} />}
     </section>
   );
 }
@@ -405,6 +421,12 @@ function BoxSection() {
   let f = boxFilter.value;
   if ((f === 'dupe' && !nDupe) || (f === 'trade' && !nTrade) || (f === 'sell' && !nSell)) f = 'all';
   const B = f === 'all' ? col.box : f === 'dupe' ? col.box.filter((b) => dupes[b.id]) : col.box.filter((b) => b.deal === f);
+  const isSel = selecting.value === 'box';
+  // Al cambiar el filtro se suelta lo elegido: así nunca queda seleccionada una carta que no se ve.
+  const filter = (v: typeof f) => {
+    boxFilter.value = v;
+    if (isSel) selected.value = new Set();
+  };
   async function copyDeal(d: Deal) {
     try {
       await navigator.clipboard.writeText(dealText(col, prices.value, alias.value, d));
@@ -443,25 +465,30 @@ function BoxSection() {
             <button class="btn" disabled={col.box.length >= MAX_BOX} onClick={() => (formView.value = { kind: 'box' })}>
               ＋ Añadir a la caja
             </button>
+            {col.box.length > 0 && (
+              <button class="btn" aria-pressed={isSel} onClick={() => (isSel ? stopSelect() : startSelect('box'))}>
+                {isSel ? 'Terminar de seleccionar' : 'Seleccionar varias'}
+              </button>
+            )}
           </div>
           {nDupe + nTrade + nSell > 0 && (
             <div class="box-tools">
               <div class="chips" role="group" aria-label="Filtrar la caja">
-                <button class="chipf" aria-pressed={f === 'all'} onClick={() => (boxFilter.value = 'all')}>
+                <button class="chipf" aria-pressed={f === 'all'} onClick={() => filter('all')}>
                   Todas<small>{col.box.length}</small>
                 </button>
                 {nDupe > 0 && (
-                  <button class="chipf" aria-pressed={f === 'dupe'} onClick={() => (boxFilter.value = 'dupe')}>
+                  <button class="chipf" aria-pressed={f === 'dupe'} onClick={() => filter('dupe')}>
                     Repetidas<small>{nDupe}</small>
                   </button>
                 )}
                 {nTrade > 0 && (
-                  <button class="chipf" aria-pressed={f === 'trade'} onClick={() => (boxFilter.value = 'trade')}>
+                  <button class="chipf" aria-pressed={f === 'trade'} onClick={() => filter('trade')}>
                     Para cambiar<small>{nTrade}</small>
                   </button>
                 )}
                 {nSell > 0 && (
-                  <button class="chipf" aria-pressed={f === 'sell'} onClick={() => (boxFilter.value = 'sell')}>
+                  <button class="chipf" aria-pressed={f === 'sell'} onClick={() => filter('sell')}>
                     Para vender<small>{nSell}</small>
                   </button>
                 )}
@@ -478,12 +505,21 @@ function BoxSection() {
       {B.length ? (
         <div class="boxgrid">
           {B.map((b) => (
-            <Pocket key={b.id} k={`b:${b.id}`} card={b} theme="bx" dupe={!!dupes[b.id]} onPick={(k) => (openKey.value = k)} />
+            <Pocket
+              key={b.id}
+              k={`b:${b.id}`}
+              card={b}
+              theme="bx"
+              dupe={!!dupes[b.id]}
+              checked={isSel ? selected.value.has(`b:${b.id}`) : undefined}
+              onPick={(k) => (isSel ? toggleSel(k) : (openKey.value = k))}
+            />
           ))}
         </div>
       ) : (
         <p class="boxempty">La caja está vacía. Añade aquí las cartas sueltas que tienes y todavía no sabes en qué hoja poner.</p>
       )}
+      {isSel && B.length > 0 && <SelBar keys={B.map((b) => `b:${b.id}`)} />}
     </section>
   );
 }
@@ -506,6 +542,7 @@ function Nav({ items, cur }: { items: Array<[string, string, string]>; cur: stri
   const go = (id: string) => {
     arranging.value = '';
     picked.value = '';
+    stopSelect();
     showSheet(id);
     // Si ya bajaste, la hoja nueva empieza justo debajo de la tira.
     requestAnimationFrame(() => {
@@ -575,6 +612,8 @@ function StartFresh() {
 }
 
 export function Coleccion() {
+  // Al salir de la pantalla se termina la selección.
+  useEffect(() => stopSelect, []);
   if (isEmpty.value && !settings.value.started)
     return (
       <section class="panel empty-start">

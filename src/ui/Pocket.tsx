@@ -21,10 +21,12 @@ interface Props {
   picked?: boolean;
   /** Caja: ya la tengo en una hoja (o es otra copia de una carta de la caja). */
   dupe?: boolean;
+  /** Modo «Seleccionar varias»: elegida o no (sin valor = fuera de ese modo). */
+  checked?: boolean;
   onPick: (key: string) => void;
 }
 
-export function Pocket({ k, card, theme, sheet, slot, preview, picked, dupe, onPick }: Props) {
+export function Pocket({ k, card, theme, sheet, slot, preview, picked, dupe, checked, onPick }: Props) {
   const c = card as CardDef & BoxCard;
   const isBox = k.startsWith('b:');
   const ownReal = isOwned(alias.value, collection.value, k);
@@ -58,16 +60,20 @@ export function Pocket({ k, card, theme, sheet, slot, preview, picked, dupe, onP
     c.star ? 'star' : '',
     art.src ? 'photo' : '',
     picked ? 'picked' : '',
+    checked ? 'checked' : '',
   ]
     .filter(Boolean)
     .join(' ');
-  const label = `Abrir ficha de ${title}${isBox ? `, en la caja${deal ? `, ${DEAL_LABEL[deal].toLowerCase()}` : dupe ? ', repetida' : ''}` : ownReal ? ', la tienes' : ', te falta'}${price != null ? `, ${money(price)}` : ''}`;
+  const selecting = checked !== undefined;
+  const label = `${selecting ? 'Seleccionar' : 'Abrir ficha de'} ${title}${isBox ? `, en la caja${deal ? `, ${DEAL_LABEL[deal].toLowerCase()}` : dupe ? ', repetida' : ''}` : ownReal ? ', la tienes' : ', te falta'}${price != null ? `, ${money(price)}` : ''}`;
   const tick = own && !preview ? <span class="tick" aria-hidden="true">✓</span> : null;
+  const check = selecting ? <span class="selmark" aria-hidden="true">{checked ? '✓' : ''}</span> : null;
   const midText = isBox ? (deal === 'trade' ? '⇄ Para cambiar' : deal === 'sell' ? '$ Para vender' : dupe ? 'Repetida' : 'En la caja') : preview ? 'En la hoja' : own ? c.mid || 'En tu carpeta' : '';
 
   if (art.src)
     return (
-      <button class={cls} data-key={k} aria-label={label} onClick={() => onPick(k)}>
+      <button class={cls} data-key={k} aria-label={label} aria-pressed={checked} onClick={() => onPick(k)}>
+        {check}
         {vtag}
         <img
           src={art.src}
@@ -93,7 +99,8 @@ export function Pocket({ k, card, theme, sheet, slot, preview, picked, dupe, onP
   const foot = isBox ? c.graded || (c.lang === 'ja' ? 'Japonés' : '') : c.foot;
   const line = (sheet?.fixed ? c.num : [c.set, c.num].filter(Boolean).join(' · ')) || '';
   return (
-    <button class={cls} data-key={k} aria-label={label} onClick={() => onPick(k)}>
+    <button class={cls} data-key={k} aria-label={label} aria-pressed={checked} onClick={() => onPick(k)}>
+      {check}
       {!isBox && vtag}
       {tick}
       {c.label ? (
