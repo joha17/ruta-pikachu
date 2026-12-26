@@ -78,7 +78,7 @@ export function SelBar({ keys, sheet }: { keys: string[]; sheet?: SheetDef }) {
   const del = () =>
     run(
       (c, p) => removeCards(c, p, sheets.value, sel, hasPhoto),
-      (m) => (sheet ? `${cards(n)} fuera de la hoja${m ? ` (${m} a la caja)` : ''}.` : `${cards(n)} fuera de la caja.`),
+      (m) => (sheet ? `${cards(n)} fuera de la hoja${m ? ` (${m} a la caja)` : ''}.` : `Liberaste ${cards(n)} de la caja. ¡Adiós!`),
     );
 
   const toBox = step === 'del' && sheet ? goToBox(col, sheets.value, sel) : 0;
@@ -120,11 +120,11 @@ export function SelBar({ keys, sheet }: { keys: string[]; sheet?: SheetDef }) {
                 ? toBox
                   ? `¿Quitar ${cards(n)} de «${sheet.name}»? ${toBox === n ? (n === 1 ? 'La tienes: pasa' : 'Las tienes: pasan') : toBox === 1 ? '1 que tienes pasa' : `${toBox} que tienes pasan`} a la caja.${rest}`
                   : `¿Quitar ${cards(n)} de «${sheet.name}»?${rest}`
-                : `¿Eliminar ${cards(n)} de la caja, con sus fotos? ${n === 1 ? 'Deja' : 'Dejan'} de contar en tu colección.`}
+                : `¿Liberar ${cards(n)}? ${n === 1 ? 'Sale' : 'Salen'} de la caja con sus fotos y ${n === 1 ? 'deja' : 'dejan'} de contar en tu colección.`}
             </p>
             <div class="selbar-row">
               <button class="btn danger" onClick={del}>
-                Sí, {sheet ? 'quitar' : 'eliminar'} {n}
+                Sí, {sheet ? 'quitar' : 'liberar'} {n}
               </button>
               <button class="btn quiet" onClick={() => setStep('')}>
                 No
@@ -137,7 +137,7 @@ export function SelBar({ keys, sheet }: { keys: string[]; sheet?: SheetDef }) {
               Mover a otra hoja…
             </button>
             <button class="btn danger" disabled={!n} onClick={() => setStep('del')}>
-              {sheet ? 'Quitar de la hoja' : 'Eliminar de la caja'}
+              {sheet ? 'Quitar de la hoja' : 'Liberar'}
             </button>
           </div>
         )}

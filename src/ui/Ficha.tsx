@@ -2,7 +2,7 @@
 // mi foto, y lo propio de la Caja y de las hojas propias.
 
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { act, actAll, actWithPrices, applyPhotos, hasPhoto, ops, removePhoto, savePhoto, say } from '../actions';
+import { act, actAll, actUndoable, actWithPrices, applyPhotos, hasPhoto, ops, removePhoto, savePhoto, say, sayUndo } from '../actions';
 import { canon, findCard, isExtra, isOwned, roomSheets, slots } from '../model/catalog';
 import { keyOf, sheetOfKey } from '../model/keys';
 import { autoUsd, fmtDate, manualOf, money, usd } from '../model/money';
@@ -445,7 +445,7 @@ function CardSheet({ k }: { k: string }) {
               </div>
             )}
 
-            {isBox && <BoxPlace b={f.box!} pending={pending} setPending={setPending} />}
+            {isBox && <BoxPlace b={f.box!} />}
           </div>
         </details>
         {msg && (
@@ -599,6 +599,7 @@ function CondPick({ k, graded }: { k: string; graded?: string }) {
 }
 
 function DealPick({ b }: { b: BoxCard }) {
+  const [freeing, setFreeing] = useState(false);
   const dupes = boxDupes(sheets.value, collection.value, alias.value);
   const d = dupes[b.id];
   const where = d ? (d.startsWith('b:') ? 'otra igual en la caja' : `la tienes en «${sheets.value.find((s) => s.id === sheetOfKey(d))?.name ?? ''}»`) : '';
@@ -617,7 +618,33 @@ function DealPick({ b }: { b: BoxCard }) {
             {l}
           </button>
         ))}
+        <button class="chipf" aria-expanded={freeing} onClick={() => setFreeing(!freeing)}>
+          Liberar…
+        </button>
       </div>
+      {freeing && (
+        <>
+          <p class="msg warn">
+            ¿Liberar «{b.n}»? Sale de la caja con su foto y su precio a mano, y deja de contar en tu colección. Úsalo si la
+            vendiste, la cambiaste o la añadiste por error.
+          </p>
+          <div class="prow">
+            <button
+              class="btn danger"
+              onClick={() => {
+                const undo = actUndoable((cc) => ops.removeBox(cc, b.id));
+                openKey.value = '';
+                sayUndo(`Liberaste a ${b.n}. ¡Adiós!`, () => void undo());
+              }}
+            >
+              Sí, liberarla
+            </button>
+            <button class="btn quiet" onClick={() => setFreeing(false)}>
+              No
+            </button>
+          </div>
+        </>
+      )}
     </div>
   );
 }
@@ -627,33 +654,13 @@ export function boxMatch(b: BoxCard): string {
   return boxMatchIn(sheets.value, b);
 }
 
-function BoxPlace({ b, pending, setPending }: { b: BoxCard; pending: string; setPending: (s: string) => void }) {
+function BoxPlace({ b }: { b: BoxCard }) {
   const [sel, setSel] = useState('');
   const m = boxMatch(b);
   const mf = m ? findCard(sheets.value, collection.value, m) : null;
   const mOwn = m ? isOwned(alias.value, collection.value, m) : false;
   const room = roomSheets(sheets.value, collection.value);
   const sheetName = (k: string) => sheets.value.find((s) => s.id === sheetOfKey(k))?.name ?? '';
-  if (pending === 'boxdel')
-    return (
-      <div class="cedit">
-        <p class="msg warn">
-          ¿Quitar «{b.n}» de la caja, con su foto y su precio a mano? Úsalo si la vendiste, la cambiaste o la añadiste por error.
-        </p>
-        <button
-          class="btn danger"
-          onClick={() => {
-            act((cc) => ops.removeBox(cc, b.id));
-            openKey.value = '';
-          }}
-        >
-          Sí, quitarla
-        </button>
-        <button class="btn quiet" onClick={() => setPending('')}>
-          No
-        </button>
-      </div>
-    );
   return (
     <>
       <div class="boxplace">
@@ -714,9 +721,6 @@ function BoxPlace({ b, pending, setPending }: { b: BoxCard; pending: string; set
       <div class="cedit">
         <button class="btn quiet" onClick={() => (formView.value = { kind: 'box', bid: b.id })}>
           Editar datos
-        </button>
-        <button class="btn quiet danger" onClick={() => setPending('boxdel')}>
-          Quitar de la caja
         </button>
       </div>
     </>
