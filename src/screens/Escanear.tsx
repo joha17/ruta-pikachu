@@ -16,6 +16,7 @@ import type { Identified, Reading } from '../scan/identify';
 import type { Cand } from '../scan/match';
 import { ocrProgress, ocrState, readCard, warmUp } from '../scan/ocr';
 import { candsFromAi, identifyReading, keysFor, loadIndex, localEntries, printedNum } from '../scan/search';
+import { celebrate } from '../ui/Celebrar';
 import { alias, collection, formView, openKey, sheets } from '../store';
 import { seedPrice } from '../collect';
 import { cachedCard, fetchCard, imageUrl } from '../tcgdex';
@@ -240,7 +241,10 @@ async function keepPhoto(shot: Shot, key: string) {
 
 /** Marca como conseguida una carta de tus hojas. */
 function markOwned(shot: Shot, key: string) {
-  if (!isOwned(alias.value, collection.value, key)) act((c) => void ops.toggle(c, alias.value, key));
+  if (!isOwned(alias.value, collection.value, key)) {
+    act((c) => void ops.toggle(c, alias.value, key));
+    celebrate(key);
+  }
   void keepPhoto(shot, key);
   patch(shot.id, { done: 'Marcada como conseguida' });
 }

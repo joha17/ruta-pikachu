@@ -555,3 +555,57 @@ dialog.zoom .close{position:fixed;top:12px;right:12px;z-index:1}
 .selbar-row select{flex:1 1 150px;min-width:0;max-width:100%;font:500 15px var(--f-body);padding:9px 10px;border-radius:8px;border:1px solid var(--line);background:var(--surface);color:var(--ink)}
 .selbar-msg{margin:0;font-size:14px}
 .selbar-space{height:120px}
+
+/* Tira de hojas opaca: tapa también el hueco bajo la cabecera, para que nada se lea por detrás */
+.topbar{background:var(--bg);-webkit-backdrop-filter:none;backdrop-filter:none}
+.nav{background:var(--bg);-webkit-backdrop-filter:none;backdrop-filter:none}
+.nav::before{content:"";position:absolute;inset:-14px -12px -4px;background:var(--bg);z-index:-1}
+.nav-all{background:var(--surface)}
+
+/* Caja y hojas: la primera carta, más arriba en el celular */
+.nav+.sheet-view{margin-top:-20px}
+@media (max-width:619px){.head+.nav{margin-top:-20px}.nav+.sheet-view{margin-top:-24px}}
+.sh-title h2 .info-btn{vertical-align:middle}
+.boxgrid .addp{border-color:var(--box-line)}
+
+/* PC: una página al lado del título; varias, de dos en dos como un binder abierto */
+.page.single{max-width:none}
+.binder,.us-pages{grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr))}
+@media (min-width:620px){.binder,.us-pages{grid-template-columns:repeat(2,minmax(0,1fr))}.sheet-view.one .us-pages{grid-template-columns:minmax(0,560px)}}
+@media (min-width:960px){
+  .sheet-view.one{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,600px);column-gap:40px;align-items:start;align-content:start}
+  .sheet-view.one>*{grid-column:1}
+  .sheet-view.one>:is(.us-pages,.binder){grid-column:2;grid-row:1/span 8;grid-template-columns:minmax(0,1fr)}
+  .boxgrid{max-width:none;grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}
+  .pocket .nm{font-size:18px}
+  .pocket .foot{font-size:12px}
+  .pocket .set{font-size:11.5px}
+}
+
+/* Cartas sin imagen: nombre, número y precio */
+.pocket .foot .px{font:800 13px/1.2 var(--f-display);font-variant-numeric:tabular-nums}
+
+/* Precio grande en la ficha */
+.bigprice{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px}
+.bigprice strong{font:800 34px/1.05 var(--f-display);font-variant-numeric:tabular-nums}
+.bigprice strong.none{font-size:22px;color:var(--muted)}
+.bigprice small{flex:1 0 100%;font-size:12.5px;color:var(--muted)}
+.bp-trend{font-size:13.5px;font-weight:700;color:var(--muted)}
+.bp-trend.up{color:var(--warn)}
+.bp-trend.down{color:var(--ok)}
+
+/* Al conseguir una carta: un brillo que la cruza. Hoja completa: confeti */
+.sheet-img.just{position:relative}
+.party{position:fixed;inset:0;width:auto;height:auto;margin:0;padding:0;border:0;background:transparent;overflow:hidden;pointer-events:none}
+.party p{position:absolute;left:50%;top:38%;transform:translate(-50%,-50%);width:max-content;max-width:calc(100vw - 48px);margin:0;padding:18px 24px;border-radius:16px;background:var(--yellow);color:var(--yellow-ink);text-align:center;font-size:15px;box-shadow:0 12px 40px rgba(0,0,0,.35)}
+.party b{display:block;font:800 26px/1.15 var(--f-display)}
+.party i{position:absolute;top:-20px;width:9px;height:15px;border-radius:2px;opacity:0}
+@media (prefers-reduced-motion: no-preference){
+  .pocket.just::before,.sheet-img.just::before{content:"";position:absolute;inset:0;z-index:5;pointer-events:none;background:linear-gradient(115deg,transparent 35%,rgba(255,255,255,.9) 50%,transparent 65%);transform:translateX(-110%);animation:shine .9s .15s ease-out}
+  .pocket.just{animation:pop .5s ease-out}
+  .party p{animation:pop .45s ease-out both;--pop:translate(-50%,-50%)}
+  .party i{animation:confetti 2.4s ease-in forwards}
+}
+@keyframes shine{to{transform:translateX(110%)}}
+@keyframes pop{0%{transform:var(--pop,none) scale(.92)}55%{transform:var(--pop,none) scale(1.05)}100%{transform:var(--pop,none) scale(1)}}
+@keyframes confetti{0%{opacity:1;transform:none}80%{opacity:1}100%{opacity:0;transform:translate(var(--x),105vh) rotate(640deg)}}

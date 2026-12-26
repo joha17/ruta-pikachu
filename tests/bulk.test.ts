@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { FIXED_SHEETS } from '../src/data';
 import { moveCards, removeCards } from '../src/model/bulk';
-import { aliases, allSheets, haveAndMissing, MAX_BOX, MAX_CARDS, slots } from '../src/model/catalog';
+import { aliases, allSheets, haveAndMissing, sheetsCompletedBy, MAX_BOX, MAX_CARDS, slots } from '../src/model/catalog';
 import * as ops from '../src/model/ops';
 import { explode, implode, merge, baseline, seqsOf } from '../src/sync/merge';
 import { emptyCollection, emptyPrices } from '../src/model/types';
@@ -136,5 +136,16 @@ describe('quitar varias cartas', () => {
     const snap = structuredClone(col);
     expect(removeCards(col, pr, S(col), [a, b], no)).toHaveProperty('err');
     expect(col).toEqual(snap);
+  });
+});
+
+describe('hoja completa', () => {
+  it('avisa solo de la hoja de esa carta y solo cuando no falta ninguna', () => {
+    const { col, a, b, c } = two();
+    const d = ops.addCard(col, 's2', { n: 'Otra' })!;
+    col.owned[a] = col.owned[b] = col.owned[d] = true;
+    expect(sheetsCompletedBy(S(col), col, b)).toEqual([]);
+    col.owned[c] = true;
+    expect(sheetsCompletedBy(S(col), col, c).map((s) => s.name)).toEqual(['A']);
   });
 });

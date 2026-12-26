@@ -8,10 +8,11 @@ import { keyOf, sheetOfKey } from '../model/keys';
 import { autoUsd, fmtDate, manualOf, money, usd } from '../model/money';
 import { boxDupes, boxMatchIn, DEAL_LABEL, nm0, setDeal, type Deal } from '../model/box';
 import { cardTitle } from '../model/shop';
-import { lastPriceDate } from '../model/trend';
+import { lastPriceDate, trendOf, trendText } from '../model/trend';
 import type { BoxCard, CardDef } from '../model/types';
 import { alias, collection, formView, openKey, prices, sheets } from '../store';
 import { cachedCard } from '../tcgdex';
+import { celebrate, justGot } from './Celebrar';
 import { checkLoaded, markFailed, photoKeyOf, SOURCE_LABEL, useArt } from './art';
 import { AlertForm } from './AlertForm';
 import { Forms } from './Forms';
@@ -85,15 +86,12 @@ function CardSheet({ k }: { k: string }) {
   // La condición de lo que tengo va en su propia línea (se puede cambiar); aquí solo si no la tengo.
   if (c.graded && !own && !isBox) meta.push(['Gradeada', c.graded]);
   if (isBox) meta.push(['Dónde está', 'En la caja, esperando bolsillo']);
-  if (c.tcg) meta.push(['ID de TCGdex', c.tcg, true]);
-  meta.push([
-    'Precio',
-    man
-      ? `${money(man.v)} · puesto a mano el ${fmtDate(man.d)}${auto != null ? ` (TCGplayer automático: ${money(auto)})` : ''}`
-      : auto == null
-        ? 'Sin dato'
-        : `${money(auto)} · mercado TCGplayer${stampOf(col, ck) ? ' (versión con sello)' : ''}${pdate ? ` al ${fmtDate(pdate)}` : ''}`,
-  ]);
+  const trend = trendOf(col, prices.value, al, k);
+  const priceNote = man
+    ? `Puesto a mano el ${fmtDate(man.d)}${auto != null ? ` · TCGplayer: ${money(auto)}` : ''}`
+    : auto == null
+      ? 'TCGplayer no tiene precio de esta carta'
+      : `Mercado TCGplayer${stampOf(col, ck) ? ', versión con sello' : ''}${pdate ? `, al ${fmtDate(pdate)}` : ''}`;
 
   // Variantes del bolsillo.
   const base = f.slot;
@@ -164,7 +162,7 @@ function CardSheet({ k }: { k: string }) {
           ×
         </button>
       </div>
-      <div class={`sheet-img${img ? ' has-img' : ''}`}>
+      <div class={`sheet-img${img ? ' has-img' : ''}${justGot.value === ck ? ' just' : ''}`}>
         {img ? (
           <Zoomable src={img} alt={`Imagen de ${title}`}>
             <img
@@ -199,6 +197,15 @@ function CardSheet({ k }: { k: string }) {
             </button>
           )}
         </h3>
+        <div class="bigprice">
+          <strong class={nowUsd == null ? 'none' : ''}>{nowUsd == null ? 'Sin precio' : money(nowUsd)}</strong>
+          {trend && (
+            <span class={`bp-trend ${trend.dir > 0 ? 'up' : trend.dir < 0 ? 'down' : ''}`}>
+              {trend.dir ? `${trend.dir > 0 ? '▲' : '▼'} ${trendText(trend)}` : 'Precio estable'}
+            </span>
+          )}
+          <small>{priceNote}</small>
+        </div>
         {art.kind && (
           <p class="img-src">
             {showMine || art.kind === 'photo' ? 'Tu foto' : SOURCE_LABEL[art.source ?? 'tcgdex']}
@@ -234,6 +241,7 @@ function CardSheet({ k }: { k: string }) {
                   act((cc) => {
                     if (!isOwned(alias.value, cc, k)) ops.toggle(cc, alias.value, k);
                   });
+                  celebrate(k);
                   return [ck];
                 });
               }}
@@ -446,6 +454,11 @@ function CardSheet({ k }: { k: string }) {
             )}
 
             {isBox && <BoxPlace b={f.box!} />}
+            {c.tcg && (
+              <p class="hint">
+                ID de TCGdex: <span class="mono">{c.tcg}</span>
+              </p>
+            )}
           </div>
         </details>
         {msg && (
@@ -679,6 +692,7 @@ function BoxPlace({ b }: { b: BoxCard }) {
                   onClick={() => {
                     act((cc) => ops.placeBox(cc, alias.value, b.id, m, hasPhoto));
                     openKey.value = m;
+                    celebrate(m);
                   }}
                 >
                   Ponerla en su bolsillo

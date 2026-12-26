@@ -309,7 +309,7 @@ function SheetSection({ sh }: { sh: SheetDef }) {
     });
 
   return (
-    <section id={secId(sh.id)} class={`sheet-view${isArr ? ' arranging' : ''}`}>
+    <section id={secId(sh.id)} class={`sheet-view${isArr ? ' arranging' : ''}${pages.length === 1 ? ' one' : ''}`}>
       <div class="section-head">
         <div>
           <div class="sh-title">
@@ -379,7 +379,6 @@ function SheetSection({ sh }: { sh: SheetDef }) {
                     k={cell.s.key}
                     card={cell.s.card}
                     theme={sh.theme}
-                    sheet={sh}
                     slot={cell.s}
                     preview={isPrev}
                     picked={isArr && picked.value === cell.s.key}
@@ -411,6 +410,7 @@ function SheetSection({ sh }: { sh: SheetDef }) {
 
 const boxFilter = signal<'all' | 'dupe' | Deal>('all');
 const boxCopied = signal('');
+const boxInfo = signal(false);
 
 function BoxSection() {
   const col = collection.value;
@@ -422,6 +422,8 @@ function BoxSection() {
   if ((f === 'dupe' && !nDupe) || (f === 'trade' && !nTrade) || (f === 'sell' && !nSell)) f = 'all';
   const B = f === 'all' ? col.box : f === 'dupe' ? col.box.filter((b) => dupes[b.id]) : col.box.filter((b) => b.deal === f);
   const isSel = selecting.value === 'box';
+  const full = col.box.length >= MAX_BOX;
+  const add = () => (formView.value = { kind: 'box' });
   // Al cambiar el filtro se suelta lo elegido: así nunca queda seleccionada una carta que no se ve.
   const filter = (v: typeof f) => {
     boxFilter.value = v;
@@ -442,35 +444,54 @@ function BoxSection() {
     alias.value,
     col.box.map((b) => `b:${b.id}`),
   );
+  const addTile = !isSel && !full && f === 'all' && (
+    <button class="pocket addp" onClick={add}>
+      <b aria-hidden="true">+</b>
+      Añadir carta
+    </button>
+  );
   return (
     <section id="s-box" class="sheet-view">
       <div class="section-head">
         <div>
-          <h2>📦 Caja · por acomodar</h2>
-          <p>
-            <span class="bx">
-              {col.box.length} {col.box.length === 1 ? 'carta' : 'cartas'}
-            </span>{' '}
-            · Cartas que ya tienes pero que todavía no tienen bolsillo en el binder. Cuentan en lo que tienes
+          <div class="sh-title">
+            <h2>
+              📦 Caja{' '}
+              <button
+                class="info-btn"
+                aria-expanded={boxInfo.value}
+                aria-label="Qué es la caja"
+                title="Qué es la caja"
+                onClick={() => (boxInfo.value = !boxInfo.value)}
+              >
+                ⓘ
+              </button>
+            </h2>
+            <MoreMenu
+              name="la caja"
+              items={[
+                { label: full ? 'Añadir a la caja (llena)' : 'Añadir a la caja', run: add, disabled: full },
+                ...(col.box.length
+                  ? [{ label: isSel ? 'Terminar de seleccionar' : 'Seleccionar varias', run: () => (isSel ? stopSelect() : startSelect('box')) }]
+                  : []),
+              ]}
+            />
+          </div>
+          <p class="sh-stat">
+            {col.box.length} {col.box.length === 1 ? 'carta' : 'cartas'}
             {col.box.length ? (
               <>
-                {' '}
-                (unos <strong>{money(val.t)}</strong>
-                {val.none ? `, sin contar ${val.none} sin precio` : ''})
+                {' · '}unos <strong>{money(val.t)}</strong>
+                {val.none ? ` (sin contar ${val.none} sin precio)` : ''}
               </>
             ) : null}
-            . Toca una para darle bolsillo, o márcala para cambiar o vender.
           </p>
-          <div class="us-tools">
-            <button class="btn" disabled={col.box.length >= MAX_BOX} onClick={() => (formView.value = { kind: 'box' })}>
-              ＋ Añadir a la caja
-            </button>
-            {col.box.length > 0 && (
-              <button class="btn" aria-pressed={isSel} onClick={() => (isSel ? stopSelect() : startSelect('box'))}>
-                {isSel ? 'Terminar de seleccionar' : 'Seleccionar varias'}
-              </button>
-            )}
-          </div>
+          {boxInfo.value && (
+            <p class="hint">
+              Cartas que ya tienes pero que todavía no tienen bolsillo en el binder. Cuentan en lo que tienes. Toca una para darle
+              bolsillo, márcala para cambiar o vender, o libérala.
+            </p>
+          )}
           {nDupe + nTrade + nSell > 0 && (
             <div class="box-tools">
               <div class="chips" role="group" aria-label="Filtrar la caja">
@@ -515,9 +536,13 @@ function BoxSection() {
               onPick={(k) => (isSel ? toggleSel(k) : (openKey.value = k))}
             />
           ))}
+          {addTile}
         </div>
       ) : (
-        <p class="boxempty">La caja está vacía. Añade aquí las cartas sueltas que tienes y todavía no sabes en qué hoja poner.</p>
+        <>
+          <p class="boxempty">La caja está vacía. Añade aquí las cartas sueltas que tienes y todavía no sabes en qué hoja poner.</p>
+          <div class="boxgrid">{addTile}</div>
+        </>
       )}
       {isSel && B.length > 0 && <SelBar keys={B.map((b) => `b:${b.id}`)} />}
     </section>
