@@ -540,3 +540,18 @@ dialog.zoom .close{position:fixed;top:12px;right:12px;z-index:1}
 .pub-stats dd{margin:2px 0 0;font:800 20px var(--f-display);color:#F4C430}
 .pub-stats dd small{font:500 12px var(--f-body);color:#C9CED8}
 .fr-txt small.fr-about{font-style:italic;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* Seleccionar varias cartas */
+.pocket .selmark{position:absolute;top:5px;right:5px;z-index:4;width:24px;height:24px;border-radius:50%;display:grid;place-items:center;border:2px solid #fff;background:rgba(0,0,0,.45);color:#fff;font:800 14px/1 var(--f-body);box-shadow:0 1px 4px rgba(0,0,0,.4)}
+.pocket.checked .selmark{background:var(--ok)}
+/* La marca ocupa el lugar del ✓ y de la etiqueta de variantes mientras se selecciona. */
+.pocket:has(.selmark) :is(.tick,.vtag:not(.deal)){display:none}
+.pocket.checked{outline:3px solid var(--yellow);outline-offset:2px}
+.selbar{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(66px + env(safe-area-inset-bottom,0px));z-index:29;width:min(560px,calc(100vw - 16px));display:grid;gap:10px;padding:12px 14px;border-radius:14px;border:1px solid var(--line);background:var(--surface);box-shadow:0 8px 28px rgba(0,0,0,.28)}
+.selbar-top,.selbar-row{display:flex;align-items:center;gap:10px}
+.selbar-top strong{flex:1 1 auto}
+.selbar-row{flex-wrap:wrap}
+.selbar-row>.btn:not(.quiet){flex:1 1 auto}
+.selbar-row select{flex:1 1 150px;min-width:0;max-width:100%;font:500 15px var(--f-body);padding:9px 10px;border-radius:8px;border:1px solid var(--line);background:var(--surface);color:var(--ink)}
+.selbar-msg{margin:0;font-size:14px}
+.selbar-space{height:120px}

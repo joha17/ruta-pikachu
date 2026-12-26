@@ -44,14 +44,16 @@ export function priceTargets(): Target[] {
   const seen = new Set<string>();
   const out: Target[] = [];
   for (const key of allKeys(sheets.value, col)) {
-    if (canon(al, key) !== key || seen.has(key)) continue;
-    const c = findCard(sheets.value, col, key)?.card as { tcg?: string; lang?: string } | undefined;
+    // Una carta espejo consulta con la clave de la original, aunque esa ya no esté en su hoja.
+    const ck = canon(al, key);
+    if (seen.has(ck)) continue;
+    const c = (findCard(sheets.value, col, ck) ?? findCard(sheets.value, col, key))?.card as { tcg?: string; lang?: string } | undefined;
     const tcg = c?.tcg?.trim();
     if (!tcg) continue;
-    seen.add(key);
+    seen.add(ck);
     const lang: Lang = c?.lang === 'ja' ? 'ja' : 'en';
-    const stamp = lang === 'en' ? stampOf(col, key) : '';
-    out.push(stamp ? { key, tcg, lang, stamp } : { key, tcg, lang });
+    const stamp = lang === 'en' ? stampOf(col, ck) : '';
+    out.push(stamp ? { key: ck, tcg, lang, stamp } : { key: ck, tcg, lang });
   }
   return out;
 }

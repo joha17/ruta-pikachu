@@ -8,6 +8,17 @@ import { moveCond, setCond } from './condition';
 import { setStamp } from './stamp';
 import type { AlertEvent, BoxCard, CardDef, Collection, CustomSheet, MyGoal, PriceAlert, PriceBook, SheetDef } from './types';
 
+/** La compra anotada, la alerta y «en frío» siguen a la carta cuando cambia de clave. */
+export function moveTrack(col: Collection, from: string, to: string): void {
+  if (from === to) return;
+  for (const s of Object.values(col.spend ?? {})) if (s.k === from) s.k = to;
+  for (const l of Object.values(col.later ?? {})) if (l.k === from) l.k = to;
+  if (col.alerts?.[from]) {
+    col.alerts[to] = col.alerts[from]!;
+    delete col.alerts[from];
+  }
+}
+
 /** Qué hacer con las fotos después de un cambio. */
 export interface PhotoChanges {
   move?: Array<[from: string, to: string]>;
@@ -167,6 +178,7 @@ export function placeBox(
   const from = `b:${id}`;
   // La condición pasa al bolsillo (lo anotado, o el gradeo que traía del escáner).
   moveCond(col, from, k);
+  moveTrack(col, from, k);
   if (!col.cond?.[k] && b?.graded) col.cond = { ...(col.cond ?? {}), [k]: b.graded };
   if (!hasPhoto(from)) return {};
   return hasPhoto(k) ? { remove: [from] } : { move: [[from, k]] };
@@ -216,6 +228,7 @@ function boxInto(col: Collection, prices: PriceBook, id: string, sid: string, al
     delete col.manual[from];
   }
   moveCond(col, from, to);
+  moveTrack(col, from, to);
   if (prices.usd[from] != null) prices.usd[to] = prices.usd[from];
   // El historial viaja con la carta, para no perder su tendencia.
   for (const day of Object.values(prices.hist))
@@ -407,7 +420,7 @@ export function cardFromForm(v: Record<string, string>): { err: string } | { c: 
 export type RemoveResult = { err: string } | { moved: number; photos: PhotoChanges };
 
 /** Claves canónicas que usan las hojas, sin contar las claves de `skip`. */
-function usedKeys(sheets: SheetDef[], alias: Record<string, string>, skip: Set<string>): Set<string> {
+export function usedKeys(sheets: SheetDef[], alias: Record<string, string>, skip: Set<string>): Set<string> {
   const out = new Set<string>();
   for (const sh of sheets)
     for (const c of sh.cards)
@@ -423,7 +436,7 @@ function usedKeys(sheets: SheetDef[], alias: Record<string, string>, skip: Set<s
  * su historial de precios y su foto). Las que otra hoja sí usa (espejos) se quedan marcadas allí.
  * Devuelve las claves que se fueron a la Caja o un error si no caben.
  */
-function ownedToBox(
+export function ownedToBox(
   col: Collection,
   prices: PriceBook,
   sheets: SheetDef[],
@@ -456,6 +469,7 @@ function ownedToBox(
       delete col.manual[k];
     }
     moveCond(col, k, to);
+    moveTrack(col, k, to);
     if (prices.usd[k] != null) {
       prices.usd[to] = prices.usd[k];
       delete prices.usd[k];

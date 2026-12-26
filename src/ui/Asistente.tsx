@@ -10,6 +10,7 @@ import { Contexto } from './Contexto';
 import { Ideas } from './Ideas';
 import { Informe } from './Informe';
 import { Preguntar } from './Preguntar';
+import { selecting } from './Seleccion';
 import { route } from './router';
 
 export type Tool = 'informe' | 'preguntar' | 'ideas' | 'consejero' | 'contexto';
@@ -43,7 +44,8 @@ export function openAsistente(r = route.value, ficha = !!openKey.value): void {
 
 /** El botón flotante (no se muestra con la ficha abierta: ahí está el 🤖 junto a la ×). */
 export function AsistenteFab() {
-  if (NO_FAB.has(route.value) || isEmpty.value) return null;
+  // Seleccionando varias cartas, su lugar es de la barra de selección.
+  if (NO_FAB.has(route.value) || isEmpty.value || selecting.value) return null;
   return (
     <button class="ai-fab" aria-haspopup="dialog" onClick={() => openAsistente()}>
       🤖 <span>Asistente</span>

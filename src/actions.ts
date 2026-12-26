@@ -72,6 +72,47 @@ export function actAll(fn: (c: typeof collection.value, p: typeof prices.value) 
   if (ch) void applyPhotos(ch);
 }
 
+/**
+ * Como `actAll`, y devuelve cómo deshacerlo (colección, precios y fotos). Si mientras tanto la
+ * colección cambió por otro lado (por ejemplo, llegó algo de otro aparato), no pisa ese cambio.
+ */
+export function actUndoable(fn: (c: typeof collection.value, p: typeof prices.value) => PhotoChanges | void): () => Promise<void> {
+  const before = collection.value;
+  const beforeP = prices.value;
+  const p = structuredClone(beforeP);
+  let ch: PhotoChanges = {};
+  update((c) => {
+    ch = fn(c, p) ?? {};
+  });
+  const after = collection.value;
+  prices.value = p;
+  void store.savePrices(p);
+  const photos = (async () => {
+    const keys = [...(ch.move ?? []).map(([from]) => from), ...(ch.remove ?? [])];
+    const saved = (await Promise.all(keys.map((k) => store.getPhoto(k)))).filter((x) => !!x);
+    await applyPhotos(ch);
+    return saved;
+  })();
+  return async () => {
+    const saved = await photos;
+    if (collection.value !== after) return say('Ya no se puede deshacer: la colección cambió después.', false);
+    update((c) => {
+      for (const k of Object.keys(c)) delete (c as unknown as Record<string, unknown>)[k];
+      Object.assign(c, structuredClone(before));
+    });
+    // Devuelve los precios que se movieron sin perder los que hayan llegado después.
+    const q = structuredClone(prices.value);
+    for (const [k, v] of Object.entries(beforeP.usd)) q.usd[k] ??= v;
+    for (const [d, day] of Object.entries(beforeP.hist)) q.hist[d] = { ...day, ...q.hist[d] };
+    prices.value = q;
+    void store.savePrices(q);
+    if (!saved.length) return;
+    for (const x of saved) await store.putPhoto(x);
+    for (const [, to] of ch.move ?? []) await store.deletePhoto(to);
+    await reloadPhotos();
+  };
+}
+
 /** Reduce una foto a máx. 1600 px y la guarda como JPEG (o la deja igual si ya es pequeña). */
 export async function shrink(file: Blob, max = 1600): Promise<Blob> {
   try {
