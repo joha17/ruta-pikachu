@@ -14,6 +14,8 @@ export interface Settings {
   alertsRead?: Record<string, true>;
   /** Eligió empezar de cero en este aparato (con o sin las hojas de ejemplo). */
   started?: boolean;
+  /** Eligió usar la app sin cuenta en este aparato: no se le vuelve a mostrar la pantalla de entrada. */
+  local?: boolean;
 }
 
 /** Respaldo con Claude. Va aparte de los ajustes para que la clave nunca entre en un respaldo. */
