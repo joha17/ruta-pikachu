@@ -1,0 +1,220 @@
+// Sincronizar con una cuenta: dos aparatos y Firebase. Sin nada más usa un Firebase de mentira; con
+// `npm run test:firebase` corre lo mismo contra el emulador oficial, con las reglas de verdad.
+import 'fake-indexeddb/auto';
+import { IDBFactory } from 'fake-indexeddb';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+
+const EMU = process.env.FIREBASE_EMU;
+const realFetch = globalThis.fetch;
+
+interface FakeDoc {
+  name: string;
+  fields: unknown;
+  createTime: string;
+  updateTime: string;
+}
+
+/** Lo mínimo de Firebase Auth y Firestore que usa la app, con las mismas respuestas. */
+class FakeFirebase {
+  users = new Map<string, { uid: string; password: string }>();
+  docs = new Map<string, FakeDoc>();
+  n = 0;
+  fetch = async (input: string | URL | Request, init: RequestInit = {}): Promise<Response> => {
+    const u = new URL(String(input));
+    const fail = (status: number, message: string, st = '') => Response.json({ error: { code: status, message, status: st } }, { status });
+    const session = (uid: string, email: string) => ({ localId: uid, email, idToken: `id-${uid}`, refreshToken: `re-${uid}`, expiresIn: '3600' });
+    const alive = (uid: string) => [...this.users.values()].some((x) => x.uid === uid);
+    if (u.hostname === 'securetoken.googleapis.com') {
+      const uid = (new URLSearchParams(String(init.body)).get('refresh_token') ?? '').slice(3);
+      if (!alive(uid)) return fail(400, 'USER_NOT_FOUND');
+      return Response.json({ id_token: `id-${uid}`, refresh_token: `re-${uid}`, expires_in: '3600' });
+    }
+    if (u.hostname === 'identitytoolkit.googleapis.com') {
+      const b = JSON.parse(String(init.body)) as { email: string; password: string; idToken: string };
+      const op = u.pathname.split(':')[1];
+      const user = this.users.get(b.email);
+      if (op === 'signUp') {
+        if (user) return fail(400, 'EMAIL_EXISTS');
+        if (b.password.length < 6) return fail(400, 'WEAK_PASSWORD : Password should be at least 6 characters');
+        const uid = `u${++this.n}`;
+        this.users.set(b.email, { uid, password: b.password });
+        return Response.json(session(uid, b.email));
+      }
+      if (op === 'signInWithPassword')
+        return user?.password === b.password ? Response.json(session(user!.uid, b.email)) : fail(400, 'INVALID_LOGIN_CREDENTIALS');
+      if (op === 'delete') for (const [k, v] of this.users) if (`id-${v.uid}` === b.idToken) this.users.delete(k);
+      return Response.json({});
+    }
+    if (u.hostname !== 'firestore.googleapis.com') return new Response('', { status: 404 });
+    const write = u.pathname.endsWith(':commit')
+      ? (JSON.parse(String(init.body)) as { writes: Array<{ update: { name: string; fields: unknown }; currentDocument: { exists?: boolean; updateTime?: string } }> }).writes[0]!
+      : null;
+    const path = write ? `/v1/${write.update.name}` : decodeURIComponent(u.pathname);
+    const uid = /\/users\/([^/]+)\/files/.exec(path)![1];
+    if ((init.headers as Record<string, string>).Authorization !== `Bearer id-${uid}`) return fail(403, 'no', 'PERMISSION_DENIED');
+    const m = init.method ?? 'GET';
+    if (path.endsWith('/files')) return Response.json({ documents: [...this.docs.values()].filter((d) => d.name.startsWith(path)) });
+    const d = this.docs.get(path);
+    if (m === 'DELETE') return this.docs.delete(path), Response.json({});
+    if (m === 'GET') return d ? Response.json(d) : fail(404, 'no', 'NOT_FOUND');
+    const { exists, updateTime: at } = write!.currentDocument;
+    if (exists === false && d) return fail(409, 'ya', 'ALREADY_EXISTS');
+    if ((exists || at) && !d) return fail(404, 'no', 'NOT_FOUND');
+    if (at && d!.updateTime !== at) return fail(400, 'cambió', 'FAILED_PRECONDITION');
+    const t = new Date(Date.now() + ++this.n).toISOString();
+    const next = { name: path, fields: write!.update.fields, createTime: d?.createTime ?? t, updateTime: t };
+    this.docs.set(path, next);
+    return Response.json({ writeResults: [{ updateTime: t }], commitTime: t });
+  };
+}
+
+/** Se corre justo antes de cada petición (para simular otro aparato a la vez). */
+let before: ((url: string, init?: RequestInit) => Promise<void>) | null = null;
+
+beforeAll(() => {
+  const base = EMU ? realFetch : new FakeFirebase().fetch;
+  vi.stubEnv('VITE_FIREBASE_API_KEY', 'clave');
+  vi.stubEnv('VITE_FIREBASE_PROJECT', 'demo-ruta');
+  if (EMU) vi.stubEnv('VITE_FIREBASE_EMU', EMU);
+  vi.stubGlobal('window', new EventTarget());
+  vi.stubGlobal('document', Object.assign(new EventTarget(), { visibilityState: 'visible' }));
+  vi.stubGlobal('navigator', { onLine: true });
+  vi.stubGlobal('fetch', async (i: string, init?: RequestInit) => {
+    await before?.(String(i), init);
+    return base(i, init);
+  });
+});
+afterAll(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+});
+
+async function device() {
+  vi.stubGlobal('indexedDB', new IDBFactory());
+  vi.resetModules();
+  const store = await import('../src/store');
+  const db = await import('../src/db');
+  const actions = await import('../src/actions');
+  const eng = await import('../src/sync/engine');
+  const fb = await import('../src/sync/firebase');
+  await store.boot();
+  await db.db();
+  const edit = async (fn: Parameters<typeof actions.act>[0]) => {
+    actions.act(fn);
+    await store.flush();
+  };
+  const own = (k: string) => edit((c) => void actions.ops.toggle(c, {}, k));
+  return { store, db, actions, eng, fb, edit, own, owned: () => Object.keys(store.collection.value.owned).sort() };
+}
+
+const mail = (n: string) => `${n}-${Date.now()}@ejemplo.com`;
+
+describe('cuentas', () => {
+  it('dos aparatos con la misma cuenta se juntan, y las fotos se quedan en cada uno', async () => {
+    const email = mail('ana');
+    const cel = await device();
+    await cel.own('p:5');
+    await cel.actions.savePhoto('p:5', new Blob(['foto'], { type: 'image/jpeg' }), 'scan');
+    await cel.eng.connectAccount(await cel.fb.signUp(email, 'clave-larga'));
+    expect(cel.eng.syncStatus.value).toBe('ok');
+    expect(cel.eng.syncMsg.value).toBe('');
+    expect(cel.eng.syncAccount.value).toBe(email);
+
+    const pc = await device();
+    await pc.own('p:6');
+    await pc.eng.connectAccount(await pc.fb.signInEmail(email, 'clave-larga'));
+    expect(pc.eng.syncStatus.value).toBe('ok');
+    expect(pc.owned()).toEqual(['p:5', 'p:6']);
+    expect(await pc.db.photoKeys()).toEqual([]);
+
+    await pc.own('p:5'); // la quita
+    await pc.eng.syncNow();
+    await cel.eng.syncNow();
+    expect(cel.owned()).toEqual(['p:6']);
+    expect(await cel.db.photoKeys()).toEqual(['p:5']);
+
+    // Copia diaria: una sola, y se puede abrir.
+    await cel.eng.refreshCopies();
+    expect(cel.eng.driveCopies.value).toHaveLength(1);
+    expect(Object.keys((await cel.eng.readCopy(cel.eng.driveCopies.value[0]!.id)).collection.owned)).toEqual(['p:5']);
+  });
+
+  it('si otro aparato guarda en medio, no se pierde nada', async () => {
+    const email = mail('beto');
+    const a = await device();
+    await a.eng.connectAccount(await a.fb.signUp(email, 'clave-larga'));
+    const b = await device();
+    await b.eng.connectAccount(await b.fb.signInEmail(email, 'clave-larga'));
+    await a.own('p:1');
+    await b.own('p:2');
+    // Justo cuando A va a escribir la colección, B sincroniza primero.
+    let done = false;
+    before = async (url, init) => {
+      if (done || !url.endsWith(':commit') || !String(init?.body).includes('coleccion.json')) return;
+      done = true;
+      await b.eng.syncNow();
+    };
+    await a.eng.syncNow();
+    before = null;
+    expect(done).toBe(true);
+    expect(a.eng.syncStatus.value).toBe('ok');
+    expect(a.owned()).toEqual(['p:1', 'p:2']);
+    await b.eng.syncNow();
+    expect(b.owned()).toEqual(['p:1', 'p:2']);
+  });
+
+  it('nadie lee ni escribe lo de otra persona', async () => {
+    const a = await device();
+    const ana = await a.fb.signUp(mail('ana2'), 'clave-larga');
+    await a.eng.connectAccount(ana);
+    const eva = await a.fb.signUp(mail('eva'), 'clave-larga');
+    const spy = new a.fb.Cloud(ana.account.uid, eva.token.access);
+    await expect(spy.all()).rejects.toThrow(/permiso/);
+    await expect(spy.read('coleccion.json')).rejects.toThrow(/permiso/);
+    await expect(spy.write('coleccion.json', new Blob(['x']))).rejects.toThrow(/permiso/);
+    await expect(spy.remove('coleccion.json')).rejects.toThrow(/permiso/);
+  });
+
+  it.runIf(EMU)('las reglas solo aceptan los archivos de la app', async () => {
+    const a = await device();
+    const s = await a.fb.signUp(mail('leo'), 'clave-larga');
+    const mine = new a.fb.Cloud(s.account.uid, s.token.access);
+    await expect(mine.create('otra-cosa.json', new Blob(['x']))).rejects.toThrow(/permiso/);
+    await expect(mine.create('precios.json', new Blob(['{}']))).resolves.toBe('precios.json');
+  });
+
+  it('borrar la cuenta borra la nube, deja lo del aparato y otro aparato abierto no la vuelve a subir', async () => {
+    const email = mail('caro');
+    const cel = await device();
+    await cel.own('p:3');
+    await cel.eng.connectAccount(await cel.fb.signUp(email, 'clave-larga'));
+    const pc = await device();
+    const pcSession = await pc.fb.signInEmail(email, 'clave-larga');
+    await pc.eng.connectAccount(pcSession);
+
+    await expect(cel.eng.deleteAccount(await cel.fb.signUp(mail('otra'), 'clave-larga'))).rejects.toThrow(/otra cuenta/);
+    await cel.eng.deleteAccount(await cel.fb.signInEmail(email, 'clave-larga'));
+    expect(cel.eng.syncStatus.value).toBe('off');
+    expect(cel.owned()).toEqual(['p:3']);
+    await expect(cel.fb.signInEmail(email, 'clave-larga')).rejects.toThrow(/no coinciden/);
+
+    await pc.own('p:4');
+    await pc.eng.syncNow();
+    expect(pc.eng.syncStatus.value).toBe('login');
+    expect(pc.owned()).toEqual(['p:3', 'p:4']);
+    const cloud = new pc.fb.Cloud(pcSession.account.uid, pcSession.token.access);
+    if (!EMU) return expect(await cloud.all()).toEqual([]);
+    expect(await cloud.all().catch(() => [])).toEqual([]);
+  });
+
+  it('errores de siempre, en español', async () => {
+    const email = mail('dani');
+    const a = await device();
+    await a.fb.signUp(email, 'clave-larga');
+    await expect(a.fb.signUp(email, 'clave-larga')).rejects.toThrow(/Ya hay una cuenta/);
+    await expect(a.fb.signInEmail(email, 'mala-clave')).rejects.toThrow(/no coinciden/);
+    await expect(a.fb.signUp(mail('corta'), 'abc')).rejects.toThrow(/muy corta/);
+    await a.fb.resetPassword(email);
+    await a.fb.resetPassword(mail('nadie'));
+  });
+});

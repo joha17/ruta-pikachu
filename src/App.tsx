@@ -91,7 +91,7 @@ function ProfileBtn({ r }: { r: string }) {
 
 /** Hace cuántos días no hay respaldo (o null si no hace falta avisar). Se ve como un puntito en ⚙️. */
 function backupNag(r: string): string | null {
-  // Con Google Drive conectado ya hay una copia de todo: no hace falta avisar.
+  // Con una cuenta o Google Drive ya hay una copia de todo: no hace falta avisar.
   if (r === 'respaldo' || syncStatus.value !== 'off') return null;
   const due = backupDue(settings.value.lastBackup, new Date(), !isEmpty.value);
   if (due == null) return null;
@@ -140,7 +140,7 @@ export function App() {
   // Primero lo que dejó de funcionar (avisos de Telegram, Drive); después el respaldo pendiente.
   const broken = healthProblems.value;
   const nag = broken.length ? (broken.length === 1 ? broken[0].text : `${broken.length} cosas dejaron de funcionar`) : backupNag(r);
-  const gear = nag ? `Ajustes: ${nag}` : 'Ajustes: respaldo, Google Drive y tema';
+  const gear = nag ? `Ajustes: ${nag}` : 'Ajustes: respaldo, sincronización y tema';
   return (
     <>
       <UpdateBanner />

@@ -3,11 +3,11 @@
 import { computed } from '@preact/signals';
 import { nube } from '../nube';
 import { problems, type Problem } from '../model/health';
-import { syncLast, syncMsg, syncStatus } from '../sync/engine';
+import { syncDest, syncLast, syncMsg, syncStatus } from '../sync/engine';
 import { go } from './router';
 
 export const healthProblems = computed<Problem[]>(() =>
-  problems({ nube: nube.value, sync: { status: syncStatus.value, last: syncLast.value, msg: syncMsg.value }, now: new Date() }),
+  problems({ nube: nube.value, sync: { status: syncStatus.value, last: syncLast.value, msg: syncMsg.value, account: syncDest.value === 'cuenta' }, now: new Date() }),
 );
 
 export function Health() {
@@ -32,7 +32,7 @@ export function Health() {
               </button>
             ) : (
               <button class="btn sm" onClick={() => document.querySelector('.sync')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>
-                Ver Drive
+                {syncDest.value === 'cuenta' ? 'Ver cuenta' : 'Ver Drive'}
               </button>
             )}
           </li>
