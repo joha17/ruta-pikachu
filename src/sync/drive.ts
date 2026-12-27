@@ -5,6 +5,7 @@
 // Solo si publicas tu binder (Mi perfil) se pide además drive.file: la app ve únicamente los
 // archivos que ella misma creó en tu Drive (el binder público), nunca los demás.
 
+import { GoogleAuth, isNative } from '../native';
 import { CLIENT_ID_IN_CODE, DRIVE_API_KEY_IN_CODE } from './config';
 
 /** ID de cliente OAuth (público, no es un secreto). Va en config.ts o en VITE_GOOGLE_CLIENT_ID al compilar. */
@@ -13,8 +14,11 @@ export const GOOGLE_CLIENT_ID: string = ((import.meta.env?.VITE_GOOGLE_CLIENT_ID
 export const SCOPE = 'https://www.googleapis.com/auth/drive.appdata';
 /** Para publicar el binder: solo los archivos que creó la app. Se pide aparte, al activar «Publicar». */
 export const SCOPE_FILE = 'https://www.googleapis.com/auth/drive.file';
-/** Clave para leer binders públicos sin iniciar sesión (ver config.ts). */
-export const DRIVE_API_KEY: string = ((import.meta.env?.VITE_GOOGLE_API_KEY as string | undefined) || DRIVE_API_KEY_IN_CODE).trim();
+/**
+ * Clave para leer binders públicos sin iniciar sesión (ver config.ts). Está limitada a la web, así
+ * que en la app Android no sirve: «Siguiendo» se esconde hasta tener una clave propia.
+ */
+export const DRIVE_API_KEY: string = isNative ? '' : ((import.meta.env?.VITE_GOOGLE_API_KEY as string | undefined) || DRIVE_API_KEY_IN_CODE).trim();
 const API = 'https://www.googleapis.com/drive/v3';
 const UPLOAD = 'https://www.googleapis.com/upload/drive/v3';
 export const DOC_NAME = 'coleccion.json';
@@ -101,6 +105,7 @@ export function loadGis(): Promise<Gis> {
  * algo, falla y no molesta (se usa para renovar la sesión sin que toques nada de Drive).
  */
 export async function signIn(firstTime: boolean, silent = false, extra: string[] = []): Promise<Token> {
+  if (isNative) return signInNative(silent, extra);
   if (!GOOGLE_CLIENT_ID) throw new DriveError('Falta el ID de cliente de Google (ver «Cómo activarla» abajo).');
   const gis = await loadGis();
   return new Promise<Token>((ok, fail) => {
@@ -131,6 +136,23 @@ export async function signIn(firstTime: boolean, silent = false, extra: string[]
     });
     client.requestAccessToken({ prompt: firstTime ? 'select_account' : silent ? 'none' : '' });
   });
+}
+
+/** En la app Android: el permiso lo da Google Play Services y se renueva sin tocar nada. */
+async function signInNative(silent: boolean, extra: string[]): Promise<Token> {
+  const scopes = [SCOPE, ...extra];
+  let r: Awaited<ReturnType<typeof GoogleAuth.authorize>>;
+  try {
+    r = await GoogleAuth.authorize({ scopes, silent });
+  } catch (e) {
+    const { code, message } = e as { code?: string; message?: string };
+    if (code === 'OFFLINE') throw new DriveError('Sin conexión con Google.', false, true);
+    if (code === 'CANCELED') throw new DriveError('Cerraste la ventana de Google antes de terminar.', true);
+    if (code === 'CONSENT') throw new DriveError('Google necesita que confirmes el permiso.', true);
+    throw new DriveError(`Google no dio permiso a la app Android${message ? ` (${message})` : ''}.`, true);
+  }
+  if (!scopes.every((x) => r.scopes.includes(x))) throw new DriveError('Falta marcar el permiso de Drive en la pantalla de Google. Vuelve a intentar.', true);
+  return { access: r.access, exp: Date.now() + Math.max(60, r.expiresIn - 120) * 1000, scope: r.scopes.join(' ') };
 }
 
 /** Quita el permiso en Google (al «Desconectar»). */

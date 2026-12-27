@@ -1,5 +1,6 @@
 // Compartir una hoja: el enlace de solo lectura (comprimido en la URL) y la imagen PNG.
 
+import { isNative, WEB_URL } from './native';
 import { cleanBinder, cleanShare, shareCount, shareImage, type BinderPayload, type SharePayload } from './model/share';
 
 function toB64url(bytes: Uint8Array): string {
@@ -53,7 +54,7 @@ export async function decodeAny(s: string): Promise<{ sheet: SharePayload } | { 
 
 /** Enlace completo a la vista de solo lectura. */
 export async function shareLink(p: SharePayload | BinderPayload): Promise<string> {
-  const base = location.href.split('#')[0];
+  const base = isNative ? WEB_URL : location.href.split('#')[0];
   return `${base}#/ver?h=${await encodeShare(p)}`;
 }
 

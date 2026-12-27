@@ -18,6 +18,7 @@ import { buildCopy, copyDay, copyName, COPY_PREFIX, parseCopy, planCopies, type 
 import { setIdTag, today } from '../model/keys';
 import { afterChange, alias, collection, flush, prices, reloadPhotos, settings, sheets, update } from '../store';
 import { applySnap, mergeSnaps, parseSnap, PRICES_NAME, snapOf, snapText, type PriceSnap } from './prices';
+import { isNative } from '../native';
 import { Drive, DriveError, DOC_NAME, GOOGLE_CLIENT_ID, hasScope, loadGis, PHOTO_PREFIX, SCOPE_FILE, signIn, type DriveFile, type Token } from './drive';
 import { buildPub, pubProfile, pubSignature, PUB_NAME } from '../model/follow';
 import { firstMonth } from '../model/profile';
@@ -135,9 +136,10 @@ export async function initSync(): Promise<void> {
     if (stampNow(meta)) await save();
   });
   if (tokenOk()) void syncNow();
+  else if (isNative) autoRenew();
   else setStatus('login', LOGIN_MSG);
   // El script de Google se carga ya, para que la renovación en el próximo toque sea inmediata.
-  loadGis().catch(() => undefined);
+  if (!isNative) loadGis().catch(() => undefined);
 }
 
 let wired = false;
@@ -145,12 +147,14 @@ function wire(): void {
   if (wired) return;
   wired = true;
   window.addEventListener('online', () => {
+    if (autoRenew()) return;
     if (state?.on && tokenOk()) void syncNow();
   });
   window.addEventListener('offline', () => {
     if (state?.on) setStatus('offline');
   });
   document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && autoRenew()) return;
     if (!state?.on || !tokenOk()) return;
     if (document.visibilityState !== 'visible') {
       // Al salir de la app (cambiar de app, apagar la pantalla): subir ya lo que falte.
@@ -163,6 +167,7 @@ function wire(): void {
   // Cualquier toque sirve para renovar la sesión de Google (ver arriba).
   document.addEventListener('click', onTap, { capture: true });
   poll = setInterval(() => {
+    if (document.visibilityState === 'visible' && autoRenew()) return;
     if (document.visibilityState === 'visible' && state?.on && tokenOk() && navigator.onLine) void syncNow();
   }, POLL_MS);
 }
@@ -177,6 +182,7 @@ function onLocalChange(): void {
     clearTimeout(debounce);
     debounce = setTimeout(() => {
       if (tokenOk()) void syncNow();
+      else autoRenew();
     }, AFTER_CHANGE_MS);
   });
 }
@@ -194,6 +200,18 @@ function onTap(e: Event): void {
   if (Date.now() - lastAutoRenew < AUTO_RENEW_GAP_MS) return;
   lastAutoRenew = Date.now();
   void renewSilently();
+}
+
+/**
+ * App Android: Google renueva el permiso sin un toque, así que se pide apenas hace falta (al abrir,
+ * al volver, tras un cambio y cada 3 minutos). Devuelve true si empezó: al terminar sincroniza.
+ */
+function autoRenew(): boolean {
+  if (!isNative || !state?.on || renewing || !navigator.onLine || !tokenSoon()) return false;
+  if (Date.now() - lastAutoRenew < AUTO_RENEW_GAP_MS) return false;
+  lastAutoRenew = Date.now();
+  void renewSilently();
+  return true;
 }
 
 async function renewSilently(): Promise<void> {

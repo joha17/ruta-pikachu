@@ -4,6 +4,7 @@
 
 import { signal } from '@preact/signals';
 import type { Worker } from 'tesseract.js';
+import { isNative } from '../native';
 import { localBinarize, median3, prepStrip } from './crop';
 import type { Reading } from './identify';
 
@@ -26,6 +27,8 @@ function getWorker(): Promise<Worker> {
       corePath: abs('ocr/core'),
       langPath: abs('ocr/lang'),
       workerBlobURL: false,
+      // Android descomprime los .gz al armar el APK: ahí el archivo se llama eng.traineddata.
+      gzip: !isNative,
       logger: (m: { status: string; progress: number }) => {
         if (/loading|initializ/i.test(m.status)) ocrProgress.value = m.progress;
       },

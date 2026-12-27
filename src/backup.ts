@@ -1,6 +1,7 @@
 // Hacer y restaurar respaldos (lee y escribe IndexedDB). La lógica pura está en model/backup.ts.
 
 import { db, replaceAll } from './db';
+import { isNative, nativeShare } from './native';
 import {
   b64ToBlob,
   backupName,
@@ -38,6 +39,8 @@ export async function markBackedUp(now = new Date()): Promise<void> {
 
 /** Descarga el archivo (en Android queda en «Descargas»). */
 export function download(file: File): void {
+  // La app Android no tiene «Descargas» del navegador: el menú deja guardarlo en Archivos o en Drive.
+  if (isNative) return void nativeShare({ files: [file], title: file.name }).catch(() => undefined);
   const url = URL.createObjectURL(file);
   const a = document.createElement('a');
   a.href = url;

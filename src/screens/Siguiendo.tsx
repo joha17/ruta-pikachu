@@ -9,6 +9,7 @@ import { monthText } from '../model/profile';
 import { collection } from '../store';
 import { pubMsg, pubPerm, startPublishing, stopPublishing, syncConfigured, syncOn } from '../sync/engine';
 import { DRIVE_API_KEY } from '../sync/drive';
+import { isNative, WEB_URL } from '../native';
 import { Avatar } from '../ui/Avatar';
 import { go } from '../ui/router';
 import { SharedBinder } from './Compartida';
@@ -16,7 +17,7 @@ import { SharedBinder } from './Compartida';
 /** «Siguiendo» funciona solo con la clave de API para leer binders publicados (config.ts). */
 export const followReady = !!DRIVE_API_KEY;
 
-const appBase = () => location.href.split('#')[0]!;
+const appBase = () => (isNative ? WEB_URL : location.href.split('#')[0]!);
 
 async function shareOrCopy(url: string, title: string): Promise<void> {
   if (typeof navigator.share === 'function') {

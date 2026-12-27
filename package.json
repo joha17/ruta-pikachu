@@ -6,12 +6,17 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
+    "build:android": "tsc --noEmit && NATIVE=1 vite build && cap sync android",
     "preview": "vite preview",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.8.0",
+    "@capacitor/android": "^9.2.1",
+    "@capacitor/core": "^9.2.1",
+    "@capacitor/filesystem": "^9.0.0",
+    "@capacitor/share": "^9.0.3",
     "@fontsource/bricolage-grotesque": "^5.3.0",
     "@fontsource/figtree": "^5.3.0",
     "@fontsource/jetbrains-mono": "^5.3.0",
@@ -23,6 +28,7 @@
   },
   "devDependencies": {
     "@babel/core": "^7.29.13",
+    "@capacitor/cli": "^8.7.2",
     "@preact/preset-vite": "^2.10.6",
     "@types/node": "^26.6.6",
     "fake-indexeddb": "^6.2.8",

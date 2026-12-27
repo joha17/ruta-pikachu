@@ -8,6 +8,7 @@ import './styles/ruta.css';
 import './styles/app.css';
 import { render } from 'preact';
 import { App } from './App';
+import { installNative } from './native';
 import { wirePriceUpdates } from './prices';
 import { boot } from './store';
 import { initSync } from './sync/engine';
@@ -15,6 +16,7 @@ import { loadNubeCfg } from './nube';
 import { wireValueSnapshots } from './value';
 import { loadRate } from './fx';
 
+installNative();
 render(<App />, document.getElementById('app')!);
 // Al terminar de abrir la colección: precios del día (una vez al día, nunca en bucle).
 void boot().then(() => {

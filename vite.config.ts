@@ -44,6 +44,8 @@ export default defineConfig({
     preact(),
     ocrAssets(),
     VitePWA({
+      // Dentro de la app Android los archivos ya están en el celular: sin service worker.
+      disable: !!process.env.NATIVE,
       registerType: 'prompt',
       includeAssets: ['icon.svg', 'apple-touch-icon.png'],
       manifest: {

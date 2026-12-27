@@ -2,6 +2,7 @@
 // historial guardado, para que la gráfica tenga meses de precios desde el primer día.
 
 import { savePrices } from './db';
+import { isNative, WEB_URL } from './native';
 import { findCard } from './model/catalog';
 import { today } from './model/keys';
 import type { Point } from './model/trend';
@@ -41,7 +42,8 @@ function shard(n: number): Promise<RemoteShard | null> {
   return p;
 }
 
-const base = () => import.meta.env.BASE_URL;
+/** En la app Android el historial se baja de la web publicada: cambia cada día. */
+const base = () => (isNative ? WEB_URL : import.meta.env.BASE_URL);
 function getJson<T>(path: string): Promise<T | null> {
   return fetch(`${base()}${path}`)
     .then((r) => (r.ok ? (r.json() as Promise<T>) : null))
