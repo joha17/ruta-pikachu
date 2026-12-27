@@ -43,7 +43,7 @@
       y tu perfil, con su foto si pusiste una); los últimos precios, y hasta 7 copias diarias de la colección. Si entras con
       Google, Firebase recibe también los datos básicos de tu cuenta de Google. Las fotos de tus cartas no se suben.</li>
     <li><strong>Tu clave</strong> la maneja Firebase; el autor de la app no puede verla.</li>
-    <li><strong>Quién puede verlo:</strong> ninguna otra persona que use la app. El autor, como administrador, tiene acceso
+    <li><strong>Quién puede verlo:</strong> ninguna otra persona que use la app, salvo el binder público si decides publicarlo. El autor, como administrador, tiene acceso
       técnico a los correos y a las colecciones guardadas; solo lo usa para mantener el servicio.</li>
     <li>Google registra datos técnicos, como la dirección IP, para dar el servicio y evitar abusos
       (<a href="https://firebase.google.com/support/privacy">privacidad de Firebase</a>).</li>
@@ -57,11 +57,14 @@
     escribir una carpeta oculta propia de la app dentro de <strong>tu</strong> Google Drive. No puede ver ni tocar tus otros
     archivos. Ahí guarda una copia de tu colección y de los últimos precios para que coincidan tus aparatos.</p>
   <h2>Binder público (opcional)</h2>
-  <p>Si en «Mi perfil» eliges <strong>Publicar mi binder</strong>, la app pide además el alcance <strong>drive.file</strong>,
+  <p>Si en «Mi perfil» eliges <strong>Publicar mi binder</strong>, cualquiera con el enlace puede ver tus cartas, cuáles tienes,
+    tu nombre, avatar y frase si los pusiste, y algunos números, como cuántas hojas completaste. Nunca precios, lo que pagaste ni tus
+    fotos. Con una cuenta se guarda en Firebase; al tocar «Dejar de publicar» o borrar la cuenta, se borra.</p>
+  <p>Con Google Drive, la app pide además el alcance <strong>drive.file</strong>,
     que solo le deja ver los archivos que ella misma creó. Con él guarda en tu Drive un archivo
     (<code>ruta-pikachu-binder-publico.json</code>) que cualquiera con el enlace puede ver: tus cartas, cuáles tienes y tu
     nombre y avatar si los pusiste. Nunca precios, lo que pagaste ni tus fotos. Al tocar «Dejar de publicar» el archivo se borra.</p>
-  <p>Para ver el binder de otra persona no hace falta iniciar sesión: la app lo lee directo de Google Drive.</p>
+  <p>Para ver el binder de otra persona no hace falta iniciar sesión: la app lo lee directo de Firebase o de Google Drive.</p>
   <ul>
     <li>El permiso se usa desde tu navegador, directo con Google. Lo que guardas en Drive no pasa por ningún otro servidor.</li>
     <li>No se comparten, venden ni usan para publicidad o para entrenar modelos.</li>

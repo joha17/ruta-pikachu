@@ -5,6 +5,7 @@
 // (coleccion.json, precios.json, copia-AAAA-MM-DD.json). El contenido va comprimido (gzip).
 // Las reglas (firestore.rules) solo dejan entrar a cada quien a lo suyo.
 // Las fotos propias no se suben: se quedan en el aparato.
+// El binder público va en binders/{uid}: cualquiera con el enlace lo lee, solo su dueño lo cambia.
 
 import { FIREBASE_IN_CODE } from './config';
 import { COPY_PREFIX } from '../model/copies';
@@ -174,6 +175,7 @@ export async function renew(a: Account): Promise<Session> {
 /** Borra todo lo guardado en la nube y después la cuenta. La sesión debe ser recién iniciada. */
 export async function deleteAccount(s: Session): Promise<void> {
   const cloud = new Cloud(s.account.uid, s.token.access);
+  await cloud.removeBinder();
   for (const f of await cloud.all()) await cloud.remove(f.id);
   await auth(`${AUTH}/accounts:delete`, { idToken: s.token.access });
   copiesSeen.delete(s.account.uid);
@@ -183,6 +185,9 @@ export async function deleteAccount(s: Session): Promise<void> {
 
 /** Tope de un documento de Firestore: 1 MiB, contando nombres y campos. */
 const MAX_BYTES = 1_000_000;
+
+/** Tope del binder público (igual que en firestore.rules). Va sin comprimir: lo puede escribir cualquiera. */
+const MAX_BINDER = 900_000;
 
 async function pipe(b: Blob, t: CompressionStream | DecompressionStream): Promise<Uint8Array<ArrayBuffer>> {
   return new Uint8Array(await new Response(b.stream().pipeThrough(t)).arrayBuffer());
@@ -305,10 +310,37 @@ export class Cloud {
     await this.put(id, body, t ? { updateTime: t } : { exists: true });
   }
 
+  // ---- Binder público ----
+
+  /** Publica el binder, o lo pone al día. Al poner al día, devuelve false si ya no estaba publicado. */
+  async putBinder(json: string, first: boolean): Promise<boolean> {
+    if (new Blob([json]).size > MAX_BINDER) throw new DriveError('Tu binder es demasiado grande para publicarlo con la cuenta.');
+    const write = {
+      update: { name: `${ROOT}/binders/${this.uid}`, fields: { v: { integerValue: '1' }, j: { stringValue: json } } },
+      ...(first ? {} : { currentDocument: { exists: true } }),
+    };
+    return !!(await this.call(`${DOCS}:commit`, { method: 'POST', body: JSON.stringify({ writes: [write] }) }));
+  }
+
+  async removeBinder(): Promise<void> {
+    await this.call(`${DOCS}/binders/${encodeURIComponent(this.uid)}`, { method: 'DELETE' });
+  }
+
   async remove(id: string): Promise<void> {
     await this.call(`${this.base}/${encodeURIComponent(id)}`, { method: 'DELETE' });
     this.seen.delete(id);
     const c = copiesSeen.get(this.uid);
     if (c) c.files = c.files.filter((f) => f.id !== id);
   }
+}
+
+/** Lee el binder que alguien publicó con su cuenta, sin iniciar sesión. */
+export async function readBinder(uid: string): Promise<string> {
+  if (!accountsReady) throw new DriveError('Esta versión de la app no puede abrir binders publicados con una cuenta.');
+  const r = await send(`${DOCS}/binders/${encodeURIComponent(uid)}?key=${encodeURIComponent(API_KEY)}`, {});
+  if (r.status === 404) throw new DriveError('Este binder ya no está publicado (o el enlace está incompleto).');
+  if (r.status === 429 || r.status >= 500) throw new DriveError('El servicio está ocupado. Prueba en un rato.');
+  if (!r.ok) throw new DriveError(`No se pudo abrir este binder (${r.status}).`);
+  const d = (await r.json()) as { fields?: { j?: { stringValue?: string } } };
+  return d.fields?.j?.stringValue ?? '';
 }

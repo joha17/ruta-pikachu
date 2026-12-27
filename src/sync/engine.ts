@@ -21,7 +21,7 @@ import { afterChange, alias, clearMemory, collection, flush, prices, reloadPhoto
 import { applySnap, mergeSnaps, parseSnap, PRICES_NAME, snapOf, snapText, type PriceSnap } from './prices';
 import { Drive, DriveError, DOC_NAME, GOOGLE_CLIENT_ID, hasScope, loadGis, PHOTO_PREFIX, SCOPE_FILE, signIn, type DriveFile, type Token } from './drive';
 import { Cloud, ConflictError, deleteAccount as deleteCloudAccount, renew, type Session } from './firebase';
-import { buildPub, pubProfile, pubSignature, PUB_NAME } from '../model/follow';
+import { accountPubId, accountPubUid, buildPub, pubProfile, pubSignature, PUB_NAME } from '../model/follow';
 import { firstMonth } from '../model/profile';
 import { binderPayload } from '../publish';
 import {
@@ -243,6 +243,8 @@ function noteDest(): void {
  */
 async function switchTo(account?: Session['account']): Promise<void> {
   if (tokenOk()) await syncNow(); // lo último de los otros aparatos
+  // El binder publicado con la cuenta quedaría a la vista sin que nadie lo ponga al día.
+  if (state!.account && accountPubUid(collection.value.pub) === state!.account.uid) await stopAccount();
   await flush();
   await enqueue(async () => {
     stampNow((await localPhotos()).meta);
@@ -300,6 +302,10 @@ export async function deleteAccount(s: Session): Promise<void> {
     state!.on = false; // que ninguna sincronización en fila vuelva a subir nada
   });
   await disconnect();
+  if (accountPubUid(collection.value.pub))
+    update((c) => {
+      delete c.pub;
+    }, 0);
 }
 
 /** «Conectar con Google Drive». Llamar desde un toque. */
@@ -313,7 +319,7 @@ export async function connect(): Promise<void> {
     await syncNow();
   } catch (e) {
     if (!state?.on) setStatus('off', msgOf(e));
-    else setStatus('login', msgOf(e));
+    else setStatus(state.account ? 'error' : 'login', msgOf(e));
     throw e;
   }
 }
@@ -507,6 +513,7 @@ async function runSync(attempt = 1): Promise<void> {
     await syncPrices(drive, files);
     await dailyCopy(drive, files);
     if (drive instanceof Drive) await publishStep(drive);
+    else if (drive instanceof Cloud) await publishAccount(drive);
 
     state.last = new Date().toISOString();
     syncLast.value = state.last;
@@ -571,7 +578,7 @@ async function syncPrices(drive: Files, files: DriveFile[]): Promise<void> {
 
 // ---- Binder público (Siguiendo) ----
 //
-// Si publico mi binder, va como archivo en mi Drive que cualquiera con el enlace puede ver, y
+// Con una cuenta, va en binders/{uid} de Firestore (firebase.ts). Con Drive, va como archivo que cualquiera con el enlace puede ver, y
 // se pone al día en cada sincronización (solo si cambió). Hace falta el permiso drive.file, que
 // se pide al tocar «Publicar»: un aparato sin ese permiso simplemente no lo pone al día (lo hace
 // el que lo tenga cuando sincronice).
@@ -590,7 +597,7 @@ const pubBody = async (): Promise<{ body: Blob; sig: string }> => {
 async function publishStep(drive: Drive): Promise<void> {
   pubPerm.value = hasScope(state!.token, SCOPE_FILE);
   const want = collection.value.pub;
-  if (!want || !pubPerm.value) return;
+  if (!want || accountPubUid(want) || !pubPerm.value) return;
   try {
     const found = await drive.findMine(PUB_NAME);
     if (!found.some((f) => f.id === want)) {
@@ -614,6 +621,83 @@ async function publishStep(drive: Drive): Promise<void> {
   }
 }
 
+/** Con una cuenta: pone al día el binder público si cambió. */
+async function publishAccount(cloud: Cloud): Promise<void> {
+  const want = collection.value.pub;
+  if (!want || want !== accountPubId(state!.account!.uid)) return;
+  try {
+    const { body, sig } = await pubBody();
+    if (state!.pubId === want && state!.pubSig === sig) return;
+    if (!(await cloud.putBinder(await body.text(), false))) {
+      update((c) => {
+        if (c.pub === want) delete c.pub;
+      }, 0);
+      pubMsg.value = 'Tu binder público ya no estaba en tu cuenta, así que quedó sin publicar.';
+      return;
+    }
+    state!.pubId = want;
+    state!.pubSig = sig;
+    pubMsg.value = '';
+  } catch (e) {
+    if (e instanceof DriveError && e.auth) throw e;
+    pubMsg.value = `No se pudo poner al día tu binder público: ${msgOf(e)}`;
+  }
+}
+
+/** Con una cuenta: publica (o vuelve a publicar) el binder. El enlace es siempre el mismo. */
+async function startAccount(): Promise<string> {
+  const id = accountPubId(state!.account!.uid);
+  // El que publicó antes desde Drive se borra: si no, quedaría a la vista sin ponerse al día.
+  const old = collection.value.pub && !accountPubUid(collection.value.pub) ? collection.value.pub : '';
+  let left = false;
+  if (old) {
+    try {
+      const token = await signIn(false, false, [SCOPE_FILE]);
+      await new Drive(token.access).remove(old);
+    } catch {
+      left = true;
+    }
+  }
+  await enqueue(async () => {
+    const cloud = (await open()) as Cloud;
+    const { body, sig } = await pubBody();
+    await cloud.putBinder(await body.text(), true);
+    state!.pubId = id;
+    state!.pubSig = sig;
+    await save();
+    update((c) => {
+      c.pub = id;
+    }, 0);
+    pubMsg.value = left ? 'El binder que publicaste antes sigue en tu Google Drive. Si quieres quitarlo, bórralo desde Drive: ruta-pikachu-binder-publico.json.' : '';
+  });
+  return id;
+}
+
+/** Con una cuenta: primero avisa a los demás aparatos y después borra, para que ninguno lo vuelva a poner al día. */
+async function stopAccount(): Promise<void> {
+  const id = collection.value.pub;
+  update((c) => {
+    delete c.pub;
+  }, 0);
+  try {
+    await syncNow();
+    if (syncStatus.value !== 'ok') throw new DriveError(`No se pudo dejar de publicar. ${syncMsg.value || 'Revisa la conexión y prueba otra vez.'}`);
+    await enqueue(async () => {
+      await ((await open()) as Cloud).removeBinder();
+      state!.pubId = undefined;
+      state!.pubSig = undefined;
+      await save();
+      pubMsg.value = '';
+    });
+  } catch (e) {
+    // Sigue a la vista de todos: que el botón «Dejar de publicar» no desaparezca.
+    update((c) => {
+      c.pub = id;
+    }, 0);
+    throw e;
+  }
+}
+
 /** Pide (desde un toque) una sesión de Google con permiso para el binder público. */
 async function fileToken(): Promise<Token> {
   if (!state?.on || state.account) throw new Error('Primero conecta Google Drive en Ajustes ⚙️: tu binder público se guarda en tu Drive.');
@@ -625,8 +709,9 @@ async function fileToken(): Promise<Token> {
   return token;
 }
 
-/** «Publicar mi binder» (llamar desde un toque). Devuelve el id del archivo público. */
+/** «Publicar mi binder» (llamar desde un toque). Devuelve el id para el enlace. */
 export async function startPublishing(): Promise<string> {
+  if (state?.account) return startAccount();
   const token = await fileToken();
   return enqueue(async () => {
     const drive = new Drive(token.access);
@@ -648,8 +733,9 @@ export async function startPublishing(): Promise<string> {
   });
 }
 
-/** «Dejar de publicar» (llamar desde un toque): borra el archivo público de Drive. */
+/** «Dejar de publicar» (llamar desde un toque): borra el binder público de la cuenta o de Drive. */
 export async function stopPublishing(): Promise<void> {
+  if (state?.account && accountPubUid(collection.value.pub) === state.account.uid) return stopAccount();
   // Con una cuenta, el binder que se publicó antes sigue en Drive: permiso solo para borrarlo.
   const token = state?.account ? await signIn(false, false, [SCOPE_FILE]) : await fileToken();
   await enqueue(async () => {

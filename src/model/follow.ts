@@ -1,9 +1,9 @@
-// Seguir el binder de otra persona, sin servidor.
+// Seguir el binder de otra persona.
 //
 // Quien publica guarda una copia de su binder (lo mismo que el enlace «Compartir»: nombres, cuáles
-// tiene e imágenes de TCGdex; nunca precios, lo que pagó ni fotos propias) como un archivo en su
-// propio Google Drive, que cualquiera con el enlace puede leer. La sincronización lo pone al día.
-// Quien sigue guarda solo el id de ese archivo y lo vuelve a leer cuando abre «Siguiendo».
+// tiene e imágenes de TCGdex; nunca precios, lo que pagó ni fotos propias) en su cuenta o como un
+// archivo en su propio Google Drive; cualquiera con el enlace puede leerla. La sincronización lo pone al día.
+// Quien sigue guarda solo ese id y lo vuelve a leer cuando abre «Siguiendo».
 
 import { cleanBinder, type BinderPayload } from './share';
 import { ABOUT_MAX, cleanWho, profileStats, type ShareWho } from './profile';
@@ -89,6 +89,14 @@ const ID = /^[A-Za-z0-9_-]{10,100}$/;
 
 export function isFileId(s: unknown): s is string {
   return typeof s === 'string' && ID.test(s);
+}
+
+/** Los binders publicados desde una cuenta llevan este prefijo; los demás son archivos de Drive. */
+const ACCOUNT_PUB = 'cuenta-';
+export const accountPubId = (uid: string): string => ACCOUNT_PUB + uid;
+/** De quién es un binder publicado desde una cuenta (null si es un archivo de Drive). */
+export function accountPubUid(id: string | undefined): string | null {
+  return id?.startsWith(ACCOUNT_PUB) ? id.slice(ACCOUNT_PUB.length) : null;
 }
 
 export function cleanFollow(raw: unknown): Follow | null {

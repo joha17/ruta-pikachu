@@ -50,6 +50,17 @@ class FakeFirebase {
       ? (JSON.parse(String(init.body)) as { writes: Array<{ update: { name: string; fields: unknown }; currentDocument: { exists?: boolean; updateTime?: string } }> }).writes[0]!
       : null;
     const path = write ? `/v1/${write.update.name}` : decodeURIComponent(u.pathname);
+    const pub = /\/binders\/([^/]+)$/.exec(path)?.[1];
+    if (pub) {
+      const d = this.docs.get(path);
+      const token = (init.headers as Record<string, string> | undefined)?.Authorization;
+      if (!write && (init.method ?? 'GET') === 'GET') return d ? Response.json(d) : fail(404, 'no', 'NOT_FOUND');
+      if (token !== `Bearer id-${pub}`) return fail(403, 'no', 'PERMISSION_DENIED');
+      if (!write) return this.docs.delete(path), Response.json({});
+      if (write.currentDocument?.exists && !d) return fail(404, 'no', 'NOT_FOUND');
+      this.docs.set(path, { name: path, fields: write.update.fields, createTime: '', updateTime: '' });
+      return Response.json({ writeResults: [{}] });
+    }
     const uid = /\/users\/([^/]+)\/files/.exec(path)![1];
     if ((init.headers as Record<string, string>).Authorization !== `Bearer id-${uid}`) return fail(403, 'no', 'PERMISSION_DENIED');
     const m = init.method ?? 'GET';
@@ -97,6 +108,7 @@ async function device() {
   const actions = await import('../src/actions');
   const eng = await import('../src/sync/engine');
   const fb = await import('../src/sync/firebase');
+  const follow = await import('../src/follow');
   await store.boot();
   await db.db();
   const edit = async (fn: Parameters<typeof actions.act>[0]) => {
@@ -104,7 +116,7 @@ async function device() {
     await store.flush();
   };
   const own = (k: string) => edit((c) => void actions.ops.toggle(c, {}, k));
-  return { store, db, actions, eng, fb, edit, own, owned: () => Object.keys(store.collection.value.owned).sort() };
+  return { store, db, actions, eng, fb, follow, edit, own, owned: () => Object.keys(store.collection.value.owned).sort() };
 }
 
 const mail = (n: string) => `${n}-${Date.now()}@ejemplo.com`;
@@ -274,6 +286,63 @@ describe('cuentas', () => {
     expect(await d.db.photoKeys()).toEqual(['p:3']);
     await viejo.eng.syncNow();
     expect(viejo.owned()).toEqual(['p:2', 'p:3']);
+  });
+
+  it('publicar el binder con la cuenta: otro lo sigue sin cuenta, se pone al día y se deja de publicar', async () => {
+    const email = mail('juli');
+    const cel = await device();
+    await cel.edit((c) => void (c.profile = { name: 'Juli', avatar: 25, about: 'Hola' }));
+    await cel.own('p:5');
+    const s = await cel.fb.signUp(email, 'clave-larga');
+    await cel.eng.connectAccount(s);
+    const id = await cel.eng.startPublishing();
+    expect(id).toBe(`cuenta-${s.account.uid}`);
+    await cel.store.flush();
+    await cel.eng.syncNow();
+
+    // El segundo aparato de la misma persona también lo pone al día.
+    const pc = await device();
+    await pc.eng.connectAccount(await pc.fb.signInEmail(email, 'clave-larga'));
+    expect(pc.store.collection.value.pub).toBe(id);
+    await pc.own('p:6');
+    await pc.eng.syncNow();
+    expect(pc.eng.pubMsg.value).toBe('');
+
+    const amigo = await device();
+    await amigo.follow.loadFollow(id);
+    const v = amigo.follow.followViews.value[id];
+    expect(v).toMatchObject({ st: 'ok', b: { own: 2, who: { n: 'Juli', a: 25 } }, prof: { ab: 'Hola' } });
+    amigo.follow.follow(id, { n: 'Juli', a: 25 });
+    expect(amigo.follow.isFollowing(id)).toBe(true);
+
+    // Nadie más lo puede cambiar ni borrar.
+    const eva = await amigo.fb.signUp(mail('eva2'), 'clave-larga');
+    const spy = new amigo.fb.Cloud(s.account.uid, eva.token.access);
+    await expect(spy.putBinder('{}', true)).rejects.toThrow(/permiso/);
+    await expect(spy.removeBinder()).rejects.toThrow(/permiso/);
+
+    // Sin conexión no se puede dejar de publicar: el botón sigue ahí.
+    before = async () => {
+      throw new TypeError('Failed to fetch');
+    };
+    await expect(cel.eng.stopPublishing()).rejects.toThrow(/No se pudo dejar de publicar/);
+    before = null;
+    expect(cel.store.collection.value.pub).toBe(id);
+
+    await cel.eng.stopPublishing();
+    expect(cel.store.collection.value.pub).toBeUndefined();
+    await pc.own('p:7');
+    await pc.eng.syncNow();
+    expect(pc.store.collection.value.pub).toBeUndefined();
+    await amigo.follow.loadFollow(id, true);
+    expect(amigo.follow.followViews.value[id]).toMatchObject({ st: 'err', msg: expect.stringMatching(/ya no está publicado/) });
+
+    // Publicar otra vez da el mismo enlace; al borrar la cuenta desaparece.
+    expect(await cel.eng.startPublishing()).toBe(id);
+    await expect(cel.fb.readBinder(s.account.uid)).resolves.toContain('Juli');
+    await cel.eng.deleteAccount(await cel.fb.signInEmail(email, 'clave-larga'));
+    expect(cel.store.collection.value.pub).toBeUndefined();
+    await expect(cel.fb.readBinder(s.account.uid)).rejects.toThrow(/ya no está publicado/);
   });
 
   it('errores de siempre, en español', async () => {

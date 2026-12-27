@@ -296,8 +296,8 @@ export function Sincronizar() {
             <div class="sync-ask">
               <p>
                 {account
-                  ? 'Tus cartas, hojas y precios pasan a tu Google Drive y este aparato deja de usar la cuenta. Lo guardado en la cuenta no se borra.'
-                  : 'Tus cartas, hojas y precios pasan a la cuenta y este aparato deja de usar Drive. Lo guardado en Drive no se borra. Tu binder público deja de ponerse al día.'}{' '}
+                  ? 'Tus cartas, hojas y precios pasan a tu Google Drive y este aparato deja de usar la cuenta. Lo guardado en la cuenta no se borra, pero tu binder público deja de estar publicado: lo publicas otra vez desde Drive.'
+                  : 'Tus cartas, hojas y precios pasan a la cuenta y este aparato deja de usar Drive. Lo guardado en Drive no se borra. Si publicaste tu binder, publícalo otra vez desde Mi perfil.'}{' '}
                 Hazlo en cada uno de tus aparatos.
               </p>
               {account ? (
