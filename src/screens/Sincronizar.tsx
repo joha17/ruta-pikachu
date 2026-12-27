@@ -1,4 +1,4 @@
-// Panel «Sincronizar» (cuenta o Google Drive) (en la pantalla Respaldo) y el indicador de arriba.
+// Panel «Sincronizar» (en la pantalla Respaldo) y el indicador de arriba.
 
 import { useEffect, useState } from 'preact/hooks';
 import { say } from '../actions';
@@ -9,8 +9,8 @@ import { Salir } from './Salir';
 import { copySummary, type DailyCopy } from '../model/copies';
 import { fmtDate } from '../model/money';
 import {
-  connect,
   driveCopies,
+  importDrive,
   readCopy,
   refreshCopies,
   restoreCopy,
@@ -64,51 +64,6 @@ export function SyncChip() {
     >
       ☁{short && <span class="sync-txt"> {short}</span>}
     </button>
-  );
-}
-
-function Guia() {
-  return (
-    <details class="sync-guide" open>
-      <summary>Cómo activarla (una sola vez, gratis)</summary>
-      <p>
-        Google pide que cada app tenga un «ID de cliente»: una especie de nombre que dice «esta página puede pedir permiso para guardar en tu Drive».
-        Se crea una sola vez, en unos 10 minutos, y no cuesta nada.
-      </p>
-      <ol>
-        <li>
-          En la computadora, entra a <b>console.cloud.google.com</b> con tu cuenta de Google. Si es la primera vez, acepta las condiciones.
-        </li>
-        <li>
-          Arriba a la izquierda toca el selector de proyecto → <b>Proyecto nuevo</b>. Nombre: <i>Ruta Pikachu</i> → <b>Crear</b>. Espera a que diga que está listo y elígelo.
-        </li>
-        <li>
-          En la barra de búsqueda de arriba escribe <b>Google Drive API</b>, ábrela y toca <b>Habilitar</b>.
-        </li>
-        <li>
-          Busca <b>Google Auth Platform</b> (o «Pantalla de consentimiento de OAuth») → <b>Comenzar</b>. Nombre de la app: <i>Ruta Pikachu</i>; correo de asistencia: el
-          tuyo. En «Público» elige <b>Externo</b>. Pon tu correo de contacto, acepta y toca <b>Crear</b>.
-        </li>
-        <li>
-          En el menú de la izquierda, <b>Público</b> → «Usuarios de prueba» → <b>Add users</b> → escribe tu Gmail → <b>Guardar</b>. Así solo tú puedes usarla.
-        </li>
-        <li>
-          <b>Acceso a los datos</b> → <b>Agregar o quitar permisos</b> → busca <code>drive.appdata</code>, márcalo → <b>Actualizar</b> → <b>Guardar</b>. Es el permiso más
-          pequeño: la app solo ve su propia carpeta oculta, nunca tus archivos.
-        </li>
-        <li>
-          <b>Clientes</b> → <b>Crear cliente</b>. Tipo: <b>Aplicación web</b>. Nombre: <i>Ruta Pikachu</i>. En <b>Orígenes autorizados de JavaScript</b> toca «Agregar URI» y
-          escribe exactamente <code>https://joha17.github.io</code> (sin nada después). «URI de redireccionamiento» se deja vacío. Toca <b>Crear</b>.
-        </li>
-        <li>
-          Copia el <b>ID de cliente</b> (termina en <code>.apps.googleusercontent.com</code>) y pásaselo a Claude para ponerlo en la app. El «secreto del cliente», si
-          aparece, <b>no</b> se copia ni se comparte: la app no lo usa.
-        </li>
-      </ol>
-      <p class="hint">
-        La primera vez que conectes, Google dirá que «no verificó esta app». Es normal: es tu propia app. Toca «Continuar» y deja marcado el permiso de Drive.
-      </p>
-    </details>
   );
 }
 
@@ -190,29 +145,77 @@ function Copias() {
   );
 }
 
-/** Lo de siempre: conectar con Google Drive. */
-function ConectarDrive({ busy, run }: { busy: boolean; run: (fn: () => Promise<void>, done?: string) => Promise<void> }) {
-  return syncConfigured ? (
-    <>
+/** Drive ya no se ofrece: quien lo usa pasa su colección a una cuenta. */
+function PasarACuenta({ busy, run }: { busy: boolean; run: (fn: () => Promise<void>, done?: string) => Promise<void> }) {
+  const [open, setOpen] = useState(false);
+  // Sin lo último de Drive se perderían cambios o fotos de otros aparatos.
+  const [skip, setSkip] = useState(false);
+  const ready = syncStatus.value === 'ok' || skip;
+  return (
+    <div class="sync-ask">
       <p>
-        Se guarda en una carpeta oculta de <b>tu</b> Google Drive que solo esta app puede ver. También sincroniza tus fotos.
+        <b>Google Drive se va a quitar de la app.</b> Pasa tu colección a una cuenta: se van tus cartas, hojas, precios y fotos, y nada se borra de este aparato ni de
+        Drive. Hazlo en cada uno de tus aparatos, con la misma cuenta.
       </p>
-      <p class="hint">Conecta con la misma cuenta de Google en cada aparato.</p>
-      <div class="row">
-        <button class="btn primary" data-sync-tap disabled={busy} onClick={() => void run(connect, 'Sincronización activada.')}>
-          {busy ? 'Conectando…' : 'Conectar con Google Drive'}
-        </button>
-      </div>
-    </>
-  ) : (
-    <p class="msg warn">Falta un paso de configuración en Google antes de poder conectarla.</p>
+      {!open ? (
+        <div class="row">
+          <button class="btn primary" aria-expanded={false} onClick={() => setOpen(true)}>
+            Pasar a una cuenta
+          </button>
+        </div>
+      ) : ready ? (
+        <Entrar />
+      ) : (
+        <>
+          <p class="hint">Primero hay que traer lo último que guardaste en Drive.</p>
+          <div class="row">
+            <button class="btn primary" data-sync-tap disabled={busy || syncStatus.value === 'syncing'} onClick={() => void run(syncNowFromTap)}>
+              {busy || syncStatus.value === 'syncing' ? 'Trayendo…' : 'Traer lo último de Drive'}
+            </button>
+            <button class="btn quiet" onClick={() => setSkip(true)}>
+              Seguir solo con lo de este aparato
+            </button>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+/** Desde la cuenta: juntar lo que quedó en Google Drive. */
+function TraerDeDrive() {
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  async function bring() {
+    setBusy(true);
+    setErr('');
+    try {
+      await importDrive();
+      say('Listo: lo que tenías en Google Drive ya está en tu cuenta.');
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e));
+    }
+    setBusy(false);
+  }
+  return (
+    <details class="acc-del">
+      <summary>¿Tenías tu colección en Google Drive?</summary>
+      <p class="hint">Se junta con la de tu cuenta: cartas, hojas y fotos. Si una misma cosa es distinta, gana el cambio más reciente. En Drive no se borra nada.</p>
+      {err && (
+        <p class="msg warn" role="status">
+          {err}
+        </p>
+      )}
+      <button class="btn" data-sync-tap disabled={busy} onClick={() => void bring()}>
+        {busy ? 'Trayendo…' : 'Traer de Google Drive'}
+      </button>
+    </details>
   );
 }
 
 export function Sincronizar() {
   const [busy, setBusy] = useState(false);
-  const [ask, setAsk] = useState<'' | 'salir' | 'pasar'>('');
-  const [how, setHow] = useState<'cuenta' | 'drive'>(accountsReady ? 'cuenta' : 'drive');
+  const [ask, setAsk] = useState(false);
   const s = syncStatus.value;
   const account = syncDest.value === 'cuenta';
 
@@ -239,25 +242,15 @@ export function Sincronizar() {
       </p>
       {s === 'off' ? (
         <>
-          {accountsReady && (
-            <div class="sync-how" role="group" aria-label="Dónde guardar tu colección">
-              <button class="btn" aria-pressed={how === 'cuenta'} onClick={() => setHow('cuenta')}>
-                Con una cuenta
-              </button>
-              <button class="btn" aria-pressed={how === 'drive'} onClick={() => setHow('drive')}>
-                Con Google Drive
-              </button>
-            </div>
-          )}
-          {how === 'cuenta' ? <Entrar /> : <ConectarDrive busy={busy} run={run} />}
+          {accountsReady ? <Entrar /> : <p class="msg warn">Las cuentas no están configuradas en esta versión de la app.</p>}
           <p class="hint">
             Es opcional: sin esto, tu colección se queda solo en este aparato. Si los dos aparatos ya tenían cartas, se juntan; si una misma cosa es distinta, gana lo
             que ya estaba guardado.
           </p>
-          {how === 'drive' && syncMsg.value && <p class="msg warn">{syncMsg.value}</p>}
         </>
       ) : (
         <>
+          {!account && accountsReady && <PasarACuenta busy={busy} run={run} />}
           {account && (
             <p>
               Cuenta: <b class="acc-mail">{syncAccount.value}</b>
@@ -282,54 +275,19 @@ export function Sincronizar() {
                 {s === 'syncing' ? 'Sincronizando…' : s === 'login' ? 'Reconectar con Google' : 'Sincronizar ahora'}
               </button>
             )}
-            <button class="btn quiet" disabled={busy} data-sync-tap aria-expanded={ask === 'salir'} onClick={() => setAsk(ask === 'salir' ? '' : 'salir')}>
+            <button class="btn quiet" disabled={busy} data-sync-tap aria-expanded={ask} onClick={() => setAsk(!ask)}>
               {account ? 'Salir de la cuenta' : 'Desconectar'}
             </button>
-            {(account ? syncConfigured : accountsReady) && (
-              <button class="btn quiet" disabled={busy} data-sync-tap aria-expanded={ask === 'pasar'} onClick={() => setAsk(ask === 'pasar' ? '' : 'pasar')}>
-                {account ? 'Pasar a Google Drive' : 'Pasar a una cuenta'}
-              </button>
-            )}
           </div>
-          {ask === 'salir' && <Salir onCancel={() => setAsk('')} />}
-          {ask === 'pasar' && (
-            <div class="sync-ask">
-              <p>
-                {account
-                  ? 'Tus cartas, hojas y precios pasan a tu Google Drive y este aparato deja de usar la cuenta. Lo guardado en la cuenta no se borra, pero tu binder público deja de estar publicado: lo publicas otra vez desde Drive.'
-                  : 'Tus cartas, hojas y precios pasan a la cuenta y este aparato deja de usar Drive. Lo guardado en Drive no se borra. Si publicaste tu binder, publícalo otra vez desde Mi perfil.'}{' '}
-                Hazlo en cada uno de tus aparatos.
-              </p>
-              {account ? (
-                <div class="row">
-                  <button
-                    class="btn primary"
-                    data-sync-tap
-                    disabled={busy}
-                    onClick={() =>
-                      void run(async () => {
-                        await connect();
-                        setAsk('');
-                      })
-                    }
-                  >
-                    {busy ? 'Pasando…' : 'Pasar a Google Drive'}
-                  </button>
-                </div>
-              ) : (
-                <Entrar onDone={() => setAsk('')} />
-              )}
-            </div>
-          )}
+          {ask && <Salir onCancel={() => setAsk(false)} />}
           <p class="hint">
-            {account && 'Tus fotos propias se quedan en este aparato: haz un respaldo para no perderlas. '}
             La clave de Claude y el tema no se sincronizan: cada aparato tiene los suyos. Los precios sí: por carta se queda el más reciente.
           </p>
           <Copias />
+          {account && syncConfigured && <TraerDeDrive />}
           {account && <BorrarCuenta />}
         </>
       )}
-      {!syncConfigured && <Guia />}
     </div>
   );
 }

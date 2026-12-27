@@ -77,6 +77,12 @@ export function cleanPub(raw: unknown): { b: BinderPayload; upd?: string; prof?:
   return { b, ...(upd ? { upd } : {}), ...(prof ? { prof } : {}) };
 }
 
+/** Si quien publicaba desde Drive pasó a una cuenta, su archivo de Drive dice dónde está ahora. */
+export function movedTo(raw: unknown): string | null {
+  const mv = (raw as { mv?: unknown } | null)?.mv;
+  return isFileId(mv) && accountPubUid(mv) ? mv : null;
+}
+
 /** Un perfil que sigo: el id del archivo público y lo último que supe de su nombre y avatar. */
 export interface Follow {
   /** Desde cuándo lo sigo (ISO). */

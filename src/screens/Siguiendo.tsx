@@ -7,7 +7,7 @@ import { followParam, followViews, follow, isFollowing, loadFollow, unfollow } f
 import { accountPubUid, agoText, followIdFrom, followLink, type PubProfile } from '../model/follow';
 import { monthText } from '../model/profile';
 import { collection } from '../store';
-import { driveOn, pubMsg, pubPerm, startPublishing, stopPublishing, syncConfigured, syncDest, syncOn } from '../sync/engine';
+import { driveOn, pubMsg, pubPerm, startPublishing, stopPublishing, syncDest, syncOn } from '../sync/engine';
 import { DRIVE_API_KEY } from '../sync/drive';
 import { accountsReady } from '../sync/firebase';
 import { Avatar } from '../ui/Avatar';
@@ -68,7 +68,7 @@ export function PublicarPanel() {
             Publícalo para que tus amigos lo <b>sigan</b> y lo vean siempre al día, sin que tengas que mandar un enlace nuevo cada vez.
           </p>
           <p class="hint">
-            Se guarda en {syncOn.value ? place : 'tu cuenta o en tu Google Drive'} y cualquiera con el enlace puede ver tus cartas, cuáles tienes y tu nombre y avatar.
+            Se guarda en {syncOn.value ? place : 'tu cuenta'} y cualquiera con el enlace puede ver tus cartas, cuáles tienes y tu nombre y avatar.
             Nunca precios, lo que pagaste ni tus fotos. Lo apagas cuando quieras y se borra.
           </p>
           {syncOn.value ? (
@@ -78,11 +78,11 @@ export function PublicarPanel() {
           ) : (
             <>
               <p class="hint">
-                Primero {accountsReady ? 'entra a tu cuenta o conecta Google Drive' : 'conecta Google Drive'}: ahí se guarda tu binder público y se pone al día con la
+                Primero entra a tu cuenta: ahí se guarda tu binder público y se pone al día con la
                 sincronización.
               </p>
-              <button class="btn" onClick={() => go('respaldo')} disabled={!syncConfigured && !accountsReady}>
-                {accountsReady ? 'Entrar o conectar Drive' : 'Conectar Google Drive'}
+              <button class="btn" onClick={() => go('respaldo')} disabled={!accountsReady}>
+                Entrar o crear una cuenta
               </button>
             </>
           )}
@@ -97,8 +97,8 @@ export function PublicarPanel() {
           </p>
           {stale && (
             <>
-              <p class="hint">Publícalo otra vez desde {place}. El enlace cambia: pásales el nuevo a quienes te siguen.</p>
-              <button class="btn primary" data-sync-tap disabled={busy} onClick={() => void run(startPublishing, 'Listo: tu binder ya se publica desde aquí. Comparte el enlace nuevo.')}>
+              <p class="hint">{account ? 'Pásalo a tu cuenta. El enlace que ya compartiste sigue sirviendo: Google te pedirá permiso para dejarlo apuntando al nuevo.' : `Publícalo otra vez desde ${place}. El enlace cambia.`}</p>
+              <button class="btn primary" data-sync-tap disabled={busy} onClick={() => void run(startPublishing, 'Listo: tu binder ya se publica desde aquí.')}>
                 {busy ? 'Publicando…' : `Publicar desde ${place}`}
               </button>
             </>

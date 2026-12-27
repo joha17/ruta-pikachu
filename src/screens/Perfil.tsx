@@ -169,7 +169,7 @@ export function Perfil() {
       {/* Sin la clave de API no se pueden leer binders publicados: se esconde hasta tenerla. */}
       {followReady && <SiguiendoPanel />}
       {followReady && <PublicarPanel />}
-      <p class="hint prof-sync">Tu perfil se guarda con tu colección: va en el respaldo y se sincroniza con tu cuenta o con Google Drive.</p>
+      <p class="hint prof-sync">Tu perfil se guarda con tu colección: va en el respaldo y se sincroniza con tu cuenta.</p>
       <div class="row">
         <button class="btn quiet" onClick={() => go('')}>
           Volver a mi colección

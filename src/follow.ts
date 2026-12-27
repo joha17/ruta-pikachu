@@ -3,7 +3,7 @@
 
 import { signal } from '@preact/signals';
 import { say } from './actions';
-import { accountPubUid, addFollow, cleanPub, MAX_FOLLOWS, type PubProfile } from './model/follow';
+import { accountPubUid, addFollow, cleanPub, MAX_FOLLOWS, movedTo, type PubProfile } from './model/follow';
 import type { BinderPayload } from './model/share';
 import type { ShareWho } from './model/profile';
 import { collection, update } from './store';
@@ -41,6 +41,8 @@ export function loadFollow(id: string, force = false): Promise<void> {
       let raw: unknown;
       try {
         raw = JSON.parse(await (accountPubUid(id) ? readBinder(accountPubUid(id)!) : readPublic(id)));
+        const to = accountPubUid(id) ? null : movedTo(raw);
+        if (to) raw = JSON.parse(await readBinder(accountPubUid(to)!));
       } catch (e) {
         if (e instanceof DriveError) throw e;
         raw = null;

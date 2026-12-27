@@ -10,7 +10,7 @@ const MIN_PASSWORD = 8;
 const msgOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /** `again`: la sesión de una cuenta ya abierta terminó y hay que volver a entrar. */
-export function Entrar({ again = false, onDone }: { again?: boolean; onDone?: () => void }) {
+export function Entrar({ again = false }: { again?: boolean}) {
   const [mode, setMode] = useState<'entrar' | 'crear' | 'clave'>('entrar');
   const [email, setEmail] = useState(again ? syncAccount.value : '');
   const [password, setPassword] = useState('');
@@ -39,7 +39,6 @@ export function Entrar({ again = false, onDone }: { again?: boolean; onDone?: ()
     await connectAccount(s);
     // Si la base de datos falló, el panel ya lo explica: no decir que quedó guardado.
     if (syncStatus.value === 'ok') say(done);
-    onDone?.();
   }
 
   function submit(e: Event) {
@@ -60,7 +59,7 @@ export function Entrar({ again = false, onDone }: { again?: boolean; onDone?: ()
 
   return (
     <form class="acc" onSubmit={submit}>
-      {!again && <p>Sin usar Google Drive: tu colección se guarda en tu cuenta y la abres en cualquier aparato. Tus fotos propias se quedan en cada aparato.</p>}
+      {!again && <p>Tu colección y tus fotos se guardan en tu cuenta y las abres en cualquier aparato.</p>}
       <label>
         Correo
         <input type="email" autocomplete="email" required value={email} onInput={(e) => setEmail(e.currentTarget.value)} />
@@ -143,7 +142,7 @@ export function BorrarCuenta() {
         }}
       >
         <p class="hint">
-          Se borran para siempre tu correo, tu colección y las copias diarias guardadas en la cuenta. Lo que hay en este aparato se queda. Para confirmar, escribe tu
+          Se borran para siempre tu correo, tu colección, tus fotos y las copias diarias guardadas en la cuenta. Lo que hay en este aparato se queda. Para confirmar, escribe tu
           clave, o usa Google si entras con Google.
         </p>
         <label>

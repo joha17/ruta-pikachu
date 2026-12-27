@@ -34,28 +34,28 @@
   <h2>Dónde quedan tus datos</h2>
   <p>Tu colección, precios, fotos, alertas y ajustes se guardan en tu aparato, en el almacenamiento del navegador
     (IndexedDB). Si no activas la sincronización, nadie más, incluido el autor de la app, puede verlos. Si borras los datos del
-    sitio, se borran. Para tenerlos en varios aparatos puedes elegir una cuenta o Google Drive.</p>
+    sitio, se borran. Para tenerlos en varios aparatos puedes crear una cuenta.</p>
 
   <h2>Cuenta (opcional)</h2>
   <p>Si creas una cuenta, se guarda en <strong>Firebase</strong>, un servicio de Google que el autor de la app administra:</p>
   <ul>
     <li><strong>Qué se guarda:</strong> tu correo; tu colección (cartas, hojas, Caja, metas, alertas, lo que anotaste que pagaste
-      y tu perfil, con su foto si pusiste una); los últimos precios, y hasta 7 copias diarias de la colección. Si entras con
-      Google, Firebase recibe también los datos básicos de tu cuenta de Google. Las fotos de tus cartas no se suben.</li>
+      y tu perfil, con su foto si pusiste una); las fotos que tomaste o subiste de tus cartas; los últimos precios, y hasta 7 copias diarias de la colección. Si entras con
+      Google, Firebase recibe también los datos básicos de tu cuenta de Google.</li>
     <li><strong>Tu clave</strong> la maneja Firebase; el autor de la app no puede verla.</li>
     <li><strong>Quién puede verlo:</strong> ninguna otra persona que use la app, salvo el binder público si decides publicarlo. El autor, como administrador, tiene acceso
-      técnico a los correos y a las colecciones guardadas; solo lo usa para mantener el servicio.</li>
+      técnico a los correos, las colecciones y las fotos guardadas; solo lo usa para mantener el servicio.</li>
     <li>Google registra datos técnicos, como la dirección IP, para dar el servicio y evitar abusos
       (<a href="https://firebase.google.com/support/privacy">privacidad de Firebase</a>).</li>
     <li>No se comparte, vende ni usa para publicidad o para entrenar modelos.</li>
-    <li><strong>Borrarla:</strong> en Ajustes → Sincronizar → «Borrar mi cuenta» se borran el correo, la colección y las copias.
+    <li><strong>Borrarla:</strong> en Ajustes → Sincronizar → «Borrar mi cuenta» se borran el correo, la colección, las fotos y las copias.
       <a href="borrar-cuenta.html">Pasos para borrar tu cuenta</a>.</li>
   </ul>
 
-  <h2>Google Drive (opcional)</h2>
-  <p>Si eliges sincronizar con Drive, la app te pide permiso para el alcance <strong>drive.appdata</strong>. Con él solo puede leer y
+  <h2>Google Drive (solo quien ya lo usaba)</h2>
+  <p>La app ya no ofrece Google Drive para empezar. Si ya sincronizabas con Drive, o si tocas «Traer de Google Drive» para pasar tu colección a una cuenta, la app te pide permiso para el alcance <strong>drive.appdata</strong>. Con él solo puede leer y
     escribir una carpeta oculta propia de la app dentro de <strong>tu</strong> Google Drive. No puede ver ni tocar tus otros
-    archivos. Ahí guarda una copia de tu colección y de los últimos precios para que coincidan tus aparatos.</p>
+    archivos. Ahí están tu colección, tus fotos y los últimos precios. Al pasar a una cuenta se copian a ella y en Drive no se borra nada.</p>
   <h2>Binder público (opcional)</h2>
   <p>Si en «Mi perfil» eliges <strong>Publicar mi binder</strong>, cualquiera con el enlace puede ver tus cartas, cuáles tienes,
     tu nombre, avatar y frase si los pusiste, y algunos números, como cuántas hojas completaste. Nunca precios, lo que pagaste ni tus
@@ -63,7 +63,8 @@
   <p>Con Google Drive, la app pide además el alcance <strong>drive.file</strong>,
     que solo le deja ver los archivos que ella misma creó. Con él guarda en tu Drive un archivo
     (<code>ruta-pikachu-binder-publico.json</code>) que cualquiera con el enlace puede ver: tus cartas, cuáles tienes y tu
-    nombre y avatar si los pusiste. Nunca precios, lo que pagaste ni tus fotos. Al tocar «Dejar de publicar» el archivo se borra.</p>
+    nombre y avatar si los pusiste. Nunca precios, lo que pagaste ni tus fotos. Al tocar «Dejar de publicar» el archivo se borra. Si pasas
+    tu binder a una cuenta, en ese archivo queda solo la dirección del binder nuevo, para que el enlace que compartiste siga sirviendo.</p>
   <p>Para ver el binder de otra persona no hace falta iniciar sesión: la app lo lee directo de Firebase o de Google Drive.</p>
   <ul>
     <li>El permiso se usa desde tu navegador, directo con Google. Lo que guardas en Drive no pasa por ningún otro servidor.</li>
