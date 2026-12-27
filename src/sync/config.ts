@@ -12,4 +12,4 @@ export const DRIVE_API_KEY_IN_CODE = 'AIzaSyD1hADJffzxKv2KCw1eOQmuYal-Bcc7IL0';
 // Cuentas (Firebase): quien no quiere usar Drive entra con correo y clave o con Google.
 // Son los datos públicos de «firebaseConfig», no son secretos: lo que protege la colección de cada
 // quien son las reglas de Firestore (firestore.rules). Vacíos = las cuentas no se muestran.
-export const FIREBASE_IN_CODE = { apiKey: '', projectId: '' };
+export const FIREBASE_IN_CODE = { apiKey: 'AIzaSyAs_UQj98FI1KI1FOzXJ-tQoBl9CnOzkiI', projectId: 'dogwood-cipher-175922' };
