@@ -48,6 +48,8 @@ export const syncStatus = signal<SyncStatus>('off');
 export const syncMsg = signal('');
 export const syncLast = signal<string>('');
 export const syncConfigured = !!GOOGLE_CLIENT_ID;
+/** Ya se sabe si este aparato tiene una cuenta (o Drive): antes de eso «off» no quiere decir nada. */
+export const syncLoaded = signal(false);
 export const syncOn = computed(() => syncStatus.value !== 'off');
 /** Correo de la cuenta con la que se sincroniza ('' = con Google Drive o apagada). */
 export const syncAccount = signal('');
@@ -138,7 +140,11 @@ function stampNow(photos: Record<string, PhotoMeta>): number {
 
 export async function initSync(): Promise<void> {
   state = (await store.loadSync()) ?? null;
-  if (!state?.on) return setStatus('off');
+  if (!state?.on) {
+    setStatus('off');
+    syncLoaded.value = true;
+    return;
+  }
   setIdTag(state.tag);
   syncLast.value = state.last ?? '';
   noteDest();
@@ -152,6 +158,7 @@ export async function initSync(): Promise<void> {
   });
   if (tokenOk()) void syncNow();
   else setStatus('login', loginMsg());
+  syncLoaded.value = true;
   if (state.account) return;
   // El script de Google se carga ya, para que la renovación en el próximo toque sea inmediata.
   loadGis().catch(() => undefined);

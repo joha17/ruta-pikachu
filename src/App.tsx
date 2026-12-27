@@ -13,8 +13,9 @@ import { Compras } from './screens/Compras';
 import { Escanear } from './screens/Escanear';
 import { Respaldo } from './screens/Respaldo';
 import { SyncChip } from './screens/Sincronizar';
-import { syncStatus } from './sync/engine';
+import { syncLoaded, syncStatus } from './sync/engine';
 import { Metas } from './screens/Metas';
+import { Bienvenida, needsWelcome } from './screens/Bienvenida';
 import { Alertas } from './screens/Alertas';
 import { Perfil } from './screens/Perfil';
 import { Seguir } from './screens/Siguiendo';
@@ -133,8 +134,31 @@ function Sprites() {
   );
 }
 
+function Toast() {
+  if (!toast.value) return null;
+  return (
+    <div class={`toast${toast.value.ok ? '' : ' warn'}${toast.value.undo ? ' has-undo' : ''}`} role="status">
+      <span>{toast.value.text}</span>
+      {toast.value.undo && (
+        <button type="button" class="toast-undo" onClick={toast.value.undo}>
+          Deshacer
+        </button>
+      )}
+    </div>
+  );
+}
+
 export function App() {
-  if (!ready.value) return <p class="loading">Abriendo tu colección…</p>;
+  // En blanco, primero hay que saber si hay una cuenta: si no, la pantalla de entrada parpadearía.
+  if (!ready.value || (isEmpty.value && !syncLoaded.value)) return <p class="loading">Abriendo tu colección…</p>;
+  if (needsWelcome.value)
+    return (
+      <>
+        <UpdateBanner />
+        <Bienvenida />
+        <Toast />
+      </>
+    );
   const r = route.value;
   const inAjustes = r === 'respaldo';
   // Primero lo que dejó de funcionar (avisos de Telegram, Drive); después el respaldo pendiente.
@@ -204,16 +228,7 @@ export function App() {
       <ShareDialog />
       <Binder />
       <Celebration />
-      {toast.value && (
-        <div class={`toast${toast.value.ok ? '' : ' warn'}${toast.value.undo ? ' has-undo' : ''}`} role="status">
-          <span>{toast.value.text}</span>
-          {toast.value.undo && (
-            <button type="button" class="toast-undo" onClick={toast.value.undo}>
-              Deshacer
-            </button>
-          )}
-        </div>
-      )}
+      <Toast />
     </>
   );
 }
