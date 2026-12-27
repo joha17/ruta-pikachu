@@ -624,4 +624,4 @@ dialog.zoom .close{position:fixed;top:12px;right:12px;z-index:1}
 .acc-del .acc{margin-top:10px}
 .acc input{font:inherit;font-weight:400;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);width:100%;box-sizing:border-box}
 .acc input:focus-visible{outline:3px solid var(--yellow);outline-offset:1px}
-.sync .row{gap:8px}
+.sync .row{display:flex;flex-wrap:wrap;gap:8px}
