@@ -140,7 +140,7 @@ export function NubeCard() {
       )}
       <p class="hint">
         Tus alertas van a un gist secreto de tu cuenta de GitHub, nunca al repo. El token se guarda solo en este aparato: no entra en los
-        respaldos ni en Drive.
+        respaldos ni en tu cuenta.
       </p>
     </details>
   );

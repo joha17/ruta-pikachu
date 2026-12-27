@@ -2,7 +2,7 @@
 
 PWA instalable para llevar mi colección de cartas Pokémon: hojas de 9 bolsillos, Caja, lista de
 compras, binder, precios de TCGplayer (vía TCGdex) y escáner. Todo vive en el aparato (IndexedDB).
-Sincronizar es opcional: con una cuenta (Firebase) o con Google Drive.
+Sincronizar es opcional, con una cuenta (Firebase). Google Drive está en retirada.
 
 ## Uso
 
@@ -38,22 +38,31 @@ npm run preview    # servir el build (prueba de PWA y sin conexión)
 
 ## Cuentas (Firebase)
 
-Para quien no quiere usar Drive: entra con correo y clave o con Google (Ajustes → «Sincronizar tus aparatos»).
-Cada aparato usa una cuenta **o** Drive, nunca los dos.
+Se entra con correo y clave o con Google (Ajustes → «Sincronizar tus aparatos»). Cada aparato usa una cuenta **o** (quien ya
+lo tenía) Drive, nunca los dos.
 
 - `src/sync/firebase.ts` habla con Firebase por REST (sin SDK). `src/sync/engine.ts` y `merge.ts` son los mismos de Drive.
 - Firestore: `users/{uid}/files/{coleccion.json | precios.json | copia-AAAA-MM-DD.json}`, comprimidos con gzip (tope 1 MB cada
   uno). Cada escritura exige que nadie haya guardado desde la lectura; si no, se combina otra vez.
-- Las fotos propias no se suben (el plan gratis no da para eso).
+- Las fotos propias van en `users/{uid}/photos/{huella}`, reducidas a 1200 px (unos 200 KB): el plan gratis da 1 GB entre todos.
+  La lista completa se pide una vez al día por aparato, porque cada foto listada cuenta como una lectura.
+- El **binder público** va en `binders/{uid}`: cualquiera con el enlace (`#/seguir?d=cuenta-<uid>`) lo lee, nadie los puede listar y
+  solo su dueño lo cambia. Los publicados desde Drive siguen funcionando igual.
 - **Salir** (o desconectar Drive) deja el aparato en blanco: primero sube lo último, avisa de lo que solo está ahí (cambios sin
   subir, fotos propias, claves) y ofrece un respaldo. Se apaga la sincronización antes de vaciar, así nunca se suben borrados.
-- **Pasar a una cuenta / a Google Drive** cambia de lugar sin vaciar nada y conserva las horas de cada cambio.
+- **Pasar de Drive a una cuenta**: un aparato con Drive ve el aviso y «Pasar a una cuenta» (`connectAccount`), que lleva cartas y
+  fotos con la hora de cada cambio. Con la cuenta ya abierta, «Traer de Google Drive» (`importDrive`) junta lo que quedó allá.
+- Al volver a publicar el binder desde la cuenta, el archivo público de Drive queda con `{ "mv": "cuenta-<uid>" }`: los enlaces
+  viejos siguen abriendo.
 - `firestore.rules` es lo que protege los datos: hay que publicarlas en Firebase → Firestore Database → Reglas. Si cambian aquí,
   se publican otra vez a mano.
 - `npm run test:firebase` corre las pruebas de cuentas contra el emulador oficial, con esas reglas (necesita Java 21+).
 - La configuración pública va en `src/sync/config.ts` (`FIREBASE_IN_CODE`). Vacía = las cuentas no se muestran.
 
-## Sincronizar con Google Drive
+## Sincronizar con Google Drive (en retirada)
+
+Ya no se ofrece para empezar; sigue funcionando para quien lo tenía conectado, hasta que pase a una cuenta. El ID de cliente
+también sirve para «Entrar con Google», así que no se borra.
 
 Lo que se agrega en un aparato aparece en los demás (pestaña **Respaldo** → «Sincronizar con Google Drive»).
 
@@ -111,7 +120,7 @@ nombre visibles en la pantalla de permiso), es opcional: sin eso la app funciona
 
 En **Mi perfil** (avatar arriba): «Mi binder público» y «Siguiendo». Sin servidor:
 
-- **Publicar** (opcional, requiere Drive conectado): la app pide el permiso extra `drive.file` (solo
+- **Publicar** con una cuenta: ver «Cuentas». Con Drive (quien aún lo usa): la app pide el permiso extra `drive.file` (solo
   ve los archivos que ella creó) y guarda `ruta-pikachu-binder-publico.json` en «Mi unidad» con
   permiso «cualquiera con el enlace puede ver». Lleva lo mismo que el enlace «Compartir» del binder
   (cartas, cuáles tengo, imágenes de TCGdex, nombre y avatar), más la fecha. Se pone al día en

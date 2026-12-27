@@ -1,5 +1,7 @@
 // Motor de sincronización: une la colección de este aparato con la copia en Google Drive o en la
 // cuenta de la persona (Firebase, ver firebase.ts). Se usa uno de los dos, nunca los dos a la vez.
+// Drive está en retirada: ya no se ofrece para empezar. Quien lo tenía conectado sigue sincronizando
+// con él hasta que pasa a una cuenta (connectAccount), y desde la cuenta se puede traer (importDrive).
 //
 // - Después de cada guardado (y de cada cambio de fotos) se ponen horas a lo que cambió, aunque
 //   no haya conexión. Luego, agrupando cambios seguidos, se sincroniza.
@@ -21,7 +23,7 @@ import { afterChange, alias, clearMemory, collection, flush, prices, reloadPhoto
 import { applySnap, mergeSnaps, parseSnap, PRICES_NAME, snapOf, snapText, type PriceSnap } from './prices';
 import { Drive, DriveError, DOC_NAME, GOOGLE_CLIENT_ID, hasScope, loadGis, PHOTO_PREFIX, SCOPE_FILE, signIn, type DriveFile, type Token } from './drive';
 import { Cloud, ConflictError, deleteAccount as deleteCloudAccount, renew, type Session } from './firebase';
-import { buildPub, pubProfile, pubSignature, PUB_NAME } from '../model/follow';
+import { accountPubId, accountPubUid, buildPub, pubProfile, pubSignature, PUB_NAME } from '../model/follow';
 import { firstMonth } from '../model/profile';
 import { binderPayload } from '../publish';
 import {
@@ -109,8 +111,6 @@ export async function hashBlob(b: Blob): Promise<string> {
 async function localPhotos(): Promise<{ meta: Record<string, PhotoMeta>; blobs: Map<string, Blob> }> {
   const meta: Record<string, PhotoMeta> = {};
   const blobs = new Map<string, Blob>();
-  // Con una cuenta, las fotos propias no viajan: se quedan en cada aparato.
-  if (state?.account) return { meta, blobs };
   for (const p of await store.allPhotos()) {
     if (!p.h) {
       p.h = await hashBlob(p.blob);
@@ -238,18 +238,17 @@ function noteDest(): void {
 }
 
 /**
- * Cambia de Drive a una cuenta, o al revés, con lo que hay en el aparato. Se llevan las horas de cada
- * cambio: si en el otro lado había una copia vieja, gana lo más reciente y lo borrado no vuelve.
+ * Pasa de Drive a una cuenta con lo que hay en el aparato, fotos incluidas. Se llevan las horas de cada
+ * cambio: si en la cuenta había una copia vieja, gana lo más reciente y lo borrado no vuelve.
  */
-async function switchTo(account?: Session['account']): Promise<void> {
+async function switchTo(account: Session['account']): Promise<void> {
   if (tokenOk()) await syncNow(); // lo último de los otros aparatos
   await flush();
   await enqueue(async () => {
     stampNow((await localPhotos()).meta);
-    // Las fotos se anotan de nuevo en Drive; en una cuenta no viajan.
-    const atoms = Object.fromEntries(Object.entries(state!.doc.atoms).filter(([k]) => !k.startsWith('photo:')));
     stopSync();
-    state = { on: true, tag: state!.tag, doc: { ...state!.doc, atoms }, pending: {}, ...(account ? { account } : {}) };
+    // `pending`: fotos que no se alcanzaron a bajar. Sin esto parecería que se borraron aquí.
+    state = { on: true, tag: state!.tag, doc: state!.doc, pending: state!.pending, account };
     syncLast.value = '';
     driveCopies.value = [];
   });
@@ -257,7 +256,7 @@ async function switchTo(account?: Session['account']): Promise<void> {
 
 async function freshState(account?: Session['account']): Promise<SyncState> {
   await flush();
-  const photos = account ? {} : (await localPhotos()).meta;
+  const photos = (await localPhotos()).meta;
   return {
     on: true,
     tag: Math.random().toString(36).slice(2, 5).padEnd(3, '0'),
@@ -300,13 +299,17 @@ export async function deleteAccount(s: Session): Promise<void> {
     state!.on = false; // que ninguna sincronización en fila vuelva a subir nada
   });
   await disconnect();
+  if (accountPubUid(collection.value.pub))
+    update((c) => {
+      delete c.pub;
+    }, 0);
 }
 
-/** «Conectar con Google Drive». Llamar desde un toque. */
+/** Conecta con Google Drive (ya no se ofrece en la app). Llamar desde un toque. */
 export async function connect(): Promise<void> {
+  if (state?.account) throw new Error('Este aparato ya usa una cuenta.');
   try {
-    const token = await signIn(!state || !!state.account);
-    if (state?.account) await switchTo();
+    const token = await signIn(!state);
     state ??= await freshState();
     state.token = token;
     await start();
@@ -316,6 +319,39 @@ export async function connect(): Promise<void> {
     else setStatus('login', msgOf(e));
     throw e;
   }
+}
+
+/**
+ * Con una cuenta: trae la colección y las fotos que estaban en Google Drive y las junta con las de la
+ * cuenta. En Drive no cambia nada. Llamar desde un toque.
+ */
+export async function importDrive(): Promise<void> {
+  if (!state?.account) throw new Error('Primero entra a tu cuenta.');
+  const token = await signIn(true);
+  await enqueue(async () => {
+    await flush();
+    const drive = new Drive(token.access);
+    const files = await drive.list();
+    const { remote } = await readDocs(drive, files);
+    if (!remote) throw new Error('En ese Google Drive no hay una colección de Ruta Pikachu. Prueba con la otra cuenta de Google.');
+    const pub = collection.value.pub;
+    await combine(drive, files, remote);
+    // El binder que ya está publicado con la cuenta manda sobre el de Drive.
+    if (pub && collection.value.pub !== pub)
+      update((c) => {
+        c.pub = pub;
+      }, 0);
+  });
+  await syncNow();
+  if (syncStatus.value !== 'ok') throw new Error(`Se trajo a este aparato, pero falta subirlo a tu cuenta. ${syncMsg.value}`);
+}
+
+/** Con una cuenta: cuántas fotos de este aparato no están en la nube todavía. */
+export async function photosOnlyHere(): Promise<number> {
+  if (!state?.account) return 0;
+  const { meta } = await localPhotos();
+  const up = state.cloudPhotos?.at ?? {};
+  return Object.values(meta).filter((m) => !(m.h in up)).length;
 }
 
 /** «Sincronizar ahora». Si la sesión de Google caducó, la renueva (llamar desde un toque). */
@@ -420,7 +456,8 @@ async function open(fresh = false): Promise<Files> {
     state!.token = s.token;
     await save();
   }
-  return new Cloud(state!.account.uid, state!.token!.access);
+  state!.cloudPhotos ??= { day: '', at: {} };
+  return new Cloud(state!.account.uid, state!.token!.access, state!.cloudPhotos);
 }
 
 async function readDocs(drive: Files, files: DriveFile[]): Promise<{ remote: SyncDoc | null; docFiles: DriveFile[] }> {
@@ -432,6 +469,62 @@ async function readDocs(drive: Files, files: DriveFile[]): Promise<{ remote: Syn
     if (d) remote = remote ? merge(d, remote) : d;
   }
   return { remote, docFiles };
+}
+
+/** Junta lo de la nube con lo de este aparato (colección y fotos) y lo guarda aquí. No sube nada. */
+async function combine(drive: Files, files: DriveFile[], remote: SyncDoc | null) {
+  const driveFotos = new Map<string, DriveFile>();
+  for (const f of files) if (f.name.startsWith(PHOTO_PREFIX)) driveFotos.set(f.name.slice(PHOTO_PREFIX.length), f);
+
+  // 1) Bajar primero las fotos que hagan falta (lo lento), con una combinación de prueba.
+  let local = await localPhotos();
+  stampNow(local.meta);
+  const got = new Map<string, Blob>(local.blobs);
+  for (const [, m] of planPhotos(merge(state!.doc, remote), local.meta, new Set(driveFotos.keys())).fetch) {
+    if (got.has(m.h)) continue;
+    const f = driveFotos.get(m.h);
+    // En la cuenta la lista de fotos se mira una vez al día: se prueba aunque no esté en ella.
+    const blob = drive instanceof Cloud ? await drive.photo(m.h) : f ? await drive.read(f.id) : null;
+    if (blob) got.set(m.h, blob);
+  }
+
+  // 2) Combinar de verdad con lo último del aparato y aplicarlo de inmediato (sin esperas en medio,
+  //    para no pisar un cambio hecho mientras se bajaban las fotos).
+  local = await localPhotos();
+  stampNow(local.meta);
+  const merged = merge(state!.doc, remote);
+  const next = implode(merged, today());
+  const changedHere = stable(explode(next)) !== stable(explode(collection.value));
+  if (changedHere) collection.value = next;
+
+  // 3) Guardar en el aparato: colección y fotos.
+  if (changedHere) await store.saveCollection(next);
+  const plan = planPhotos(merged, local.meta, new Set(driveFotos.keys()));
+  const pending: Record<string, PhotoMeta> = {};
+  for (const [k, m] of plan.fetch) {
+    const blob = got.get(m.h);
+    if (!blob) {
+      pending[k] = m; // otro aparato todavía no la subió: se intenta la próxima vez
+      continue;
+    }
+    await store.putPhoto({ key: k, blob: blob.type ? blob : new Blob([blob], { type: m.type }), from: m.from, added: m.added, h: m.h });
+  }
+  for (const k of plan.drop) await store.deletePhoto(k);
+  state!.pending = pending;
+  state!.doc = merged;
+  await save();
+  if (plan.fetch.length || plan.drop.length) await reloadPhotos();
+  return { merged, plan, got, driveFotos };
+}
+
+/** Sube una foto a la cuenta. Si solo falla esa, la colección se sincroniza igual. */
+async function uploadPhoto(cloud: Cloud, h: string, blob: Blob): Promise<boolean> {
+  try {
+    return await cloud.putPhoto(h, blob);
+  } catch (e) {
+    if (e instanceof DriveError && (e.auth || e.offline)) throw e;
+    return false;
+  }
 }
 
 async function runSync(attempt = 1): Promise<void> {
@@ -447,50 +540,15 @@ async function runSync(attempt = 1): Promise<void> {
     // Ya había algo en la cuenta y ahora no está: quizá se borró la cuenta desde otro aparato. Se
     // confirma que la cuenta existe antes de volver a subir nada (si no existe, `renew` falla).
     if (state.account && state.last && !docFiles.length) drive = await open(true);
-    const driveFotos = new Map<string, DriveFile>();
-    for (const f of files) if (f.name.startsWith(PHOTO_PREFIX)) driveFotos.set(f.name.slice(PHOTO_PREFIX.length), f);
-
-    // 1) Bajar primero las fotos que hagan falta (lo lento), con una combinación de prueba.
-    let local = await localPhotos();
-    stampNow(local.meta);
-    const got = new Map<string, Blob>(local.blobs);
-    for (const [, m] of planPhotos(merge(state.doc, remote), local.meta, new Set(driveFotos.keys())).fetch) {
-      if (got.has(m.h)) continue;
-      const f = driveFotos.get(m.h);
-      if (f) got.set(m.h, await drive.read(f.id));
-    }
-
-    // 2) Combinar de verdad con lo último del aparato y aplicarlo de inmediato (sin esperas en medio,
-    //    para no pisar un cambio hecho mientras se bajaban las fotos).
-    local = await localPhotos();
-    stampNow(local.meta);
-    const merged = merge(state.doc, remote);
-    const next = implode(merged, today());
-    const changedHere = stable(explode(next)) !== stable(explode(collection.value));
-    if (changedHere) collection.value = next;
-
-    // 3) Guardar en el aparato: colección y fotos.
-    if (changedHere) await store.saveCollection(next);
-    const plan = planPhotos(merged, local.meta, new Set(driveFotos.keys()));
-    const pending: Record<string, PhotoMeta> = {};
-    for (const [k, m] of plan.fetch) {
-      const blob = got.get(m.h);
-      if (!blob) {
-        pending[k] = m; // otro aparato todavía no la subió: se intenta la próxima vez
-        continue;
-      }
-      await store.putPhoto({ key: k, blob: blob.type ? blob : new Blob([blob], { type: m.type }), from: m.from, added: m.added, h: m.h });
-    }
-    for (const k of plan.drop) await store.deletePhoto(k);
-    state.pending = pending;
-    state.doc = merged;
-    await save();
-    if (plan.fetch.length || plan.drop.length) await reloadPhotos();
+    const { merged, plan, got, driveFotos } = await combine(drive, files, remote);
 
     // 4) Subir: primero las fotos nuevas, después el documento (así nadie ve una foto que no existe).
+    let left = 0;
     for (const h of plan.upload) {
       const blob = got.get(h);
-      if (blob) await drive.create(`${PHOTO_PREFIX}${h}`, blob);
+      if (!blob) continue;
+      if (!(drive instanceof Cloud)) await drive.create(`${PHOTO_PREFIX}${h}`, blob);
+      else if (!(await uploadPhoto(drive, h, blob))) left++;
     }
     if (!sameDoc(merged, remote) || docFiles.length !== 1) {
       const body = new Blob([JSON.stringify(merged)], { type: 'application/json' });
@@ -507,12 +565,19 @@ async function runSync(attempt = 1): Promise<void> {
     await syncPrices(drive, files);
     await dailyCopy(drive, files);
     if (drive instanceof Drive) await publishStep(drive);
+    else if (drive instanceof Cloud) await publishAccount(drive);
 
     state.last = new Date().toISOString();
     syncLast.value = state.last;
     await save();
     retries = 0;
-    setStatus('ok', Object.keys(pending).length ? `Faltan ${Object.keys(pending).length} fotos que otro aparato aún no subió.` : '');
+    const missing = Object.keys(state.pending).length;
+    setStatus(
+      'ok',
+      [missing && `${missing === 1 ? 'Falta 1 foto' : `Faltan ${missing} fotos`} que otro aparato aún no subió.`, left && `${left === 1 ? '1 foto no se pudo' : `${left} fotos no se pudieron`} subir: se reintenta en la próxima sincronización.`]
+        .filter(Boolean)
+        .join(' '),
+    );
   } catch (e) {
     await save().catch(() => undefined);
     if (e instanceof ConflictError && attempt < CONFLICT_TRIES) return runSync(attempt + 1);
@@ -571,7 +636,7 @@ async function syncPrices(drive: Files, files: DriveFile[]): Promise<void> {
 
 // ---- Binder público (Siguiendo) ----
 //
-// Si publico mi binder, va como archivo en mi Drive que cualquiera con el enlace puede ver, y
+// Con una cuenta, va en binders/{uid} de Firestore (firebase.ts). Con Drive, va como archivo que cualquiera con el enlace puede ver, y
 // se pone al día en cada sincronización (solo si cambió). Hace falta el permiso drive.file, que
 // se pide al tocar «Publicar»: un aparato sin ese permiso simplemente no lo pone al día (lo hace
 // el que lo tenga cuando sincronice).
@@ -590,7 +655,7 @@ const pubBody = async (): Promise<{ body: Blob; sig: string }> => {
 async function publishStep(drive: Drive): Promise<void> {
   pubPerm.value = hasScope(state!.token, SCOPE_FILE);
   const want = collection.value.pub;
-  if (!want || !pubPerm.value) return;
+  if (!want || accountPubUid(want) || !pubPerm.value) return;
   try {
     const found = await drive.findMine(PUB_NAME);
     if (!found.some((f) => f.id === want)) {
@@ -614,6 +679,84 @@ async function publishStep(drive: Drive): Promise<void> {
   }
 }
 
+/** Con una cuenta: pone al día el binder público si cambió. */
+async function publishAccount(cloud: Cloud): Promise<void> {
+  const want = collection.value.pub;
+  if (!want || want !== accountPubId(state!.account!.uid)) return;
+  try {
+    const { body, sig } = await pubBody();
+    if (state!.pubId === want && state!.pubSig === sig) return;
+    if (!(await cloud.putBinder(await body.text(), false))) {
+      update((c) => {
+        if (c.pub === want) delete c.pub;
+      }, 0);
+      pubMsg.value = 'Tu binder público ya no estaba en tu cuenta, así que quedó sin publicar.';
+      return;
+    }
+    state!.pubId = want;
+    state!.pubSig = sig;
+    pubMsg.value = '';
+  } catch (e) {
+    if (e instanceof DriveError && e.auth) throw e;
+    pubMsg.value = `No se pudo poner al día tu binder público: ${msgOf(e)}`;
+  }
+}
+
+/** Con una cuenta: publica (o vuelve a publicar) el binder. El enlace es siempre el mismo. */
+async function startAccount(): Promise<string> {
+  const id = accountPubId(state!.account!.uid);
+  // El enlace que compartió cuando usaba Drive sigue sirviendo: ese archivo queda señalando al de la cuenta.
+  const old = collection.value.pub && !accountPubUid(collection.value.pub) ? collection.value.pub : '';
+  let token: Token | undefined;
+  if (old) token = await signIn(false, false, [SCOPE_FILE]).catch(() => undefined);
+  await enqueue(async () => {
+    const cloud = (await open()) as Cloud;
+    const { body, sig } = await pubBody();
+    await cloud.putBinder(await body.text(), true);
+    let left = !!old;
+    if (token)
+      try {
+        await new Drive(token.access).write(old, new Blob([JSON.stringify({ mv: id })], { type: 'application/json' }));
+        left = false;
+      } catch {
+        /* se avisa abajo */
+      }
+    state!.pubId = id;
+    state!.pubSig = sig;
+    await save();
+    update((c) => {
+      c.pub = id;
+    }, 0);
+    pubMsg.value = left ? 'No se pudo cambiar el binder que tenías en Google Drive: el enlace viejo se queda como estaba. Comparte el nuevo.' : '';
+  });
+  return id;
+}
+
+/** Con una cuenta: primero avisa a los demás aparatos y después borra, para que ninguno lo vuelva a poner al día. */
+async function stopAccount(): Promise<void> {
+  const id = collection.value.pub;
+  update((c) => {
+    delete c.pub;
+  }, 0);
+  try {
+    await syncNow();
+    if (syncStatus.value !== 'ok') throw new DriveError(`No se pudo dejar de publicar. ${syncMsg.value || 'Revisa la conexión y prueba otra vez.'}`);
+    await enqueue(async () => {
+      await ((await open()) as Cloud).removeBinder();
+      state!.pubId = undefined;
+      state!.pubSig = undefined;
+      await save();
+      pubMsg.value = '';
+    });
+  } catch (e) {
+    // Sigue a la vista de todos: que el botón «Dejar de publicar» no desaparezca.
+    update((c) => {
+      c.pub = id;
+    }, 0);
+    throw e;
+  }
+}
+
 /** Pide (desde un toque) una sesión de Google con permiso para el binder público. */
 async function fileToken(): Promise<Token> {
   if (!state?.on || state.account) throw new Error('Primero conecta Google Drive en Ajustes ⚙️: tu binder público se guarda en tu Drive.');
@@ -625,8 +768,9 @@ async function fileToken(): Promise<Token> {
   return token;
 }
 
-/** «Publicar mi binder» (llamar desde un toque). Devuelve el id del archivo público. */
+/** «Publicar mi binder» (llamar desde un toque). Devuelve el id para el enlace. */
 export async function startPublishing(): Promise<string> {
+  if (state?.account) return startAccount();
   const token = await fileToken();
   return enqueue(async () => {
     const drive = new Drive(token.access);
@@ -648,8 +792,9 @@ export async function startPublishing(): Promise<string> {
   });
 }
 
-/** «Dejar de publicar» (llamar desde un toque): borra el archivo público de Drive. */
+/** «Dejar de publicar» (llamar desde un toque): borra el binder público de la cuenta o de Drive. */
 export async function stopPublishing(): Promise<void> {
+  if (state?.account && accountPubUid(collection.value.pub) === state.account.uid) return stopAccount();
   // Con una cuenta, el binder que se publicó antes sigue en Drive: permiso solo para borrarlo.
   const token = state?.account ? await signIn(false, false, [SCOPE_FILE]) : await fileToken();
   await enqueue(async () => {

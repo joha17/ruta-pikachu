@@ -1,5 +1,6 @@
 rules_version = '2';
-// Cada persona solo puede ver y cambiar lo suyo. Todo lo demás está cerrado.
+// Cada persona solo puede ver y cambiar lo suyo. El binder público lo ve cualquiera que tenga el
+// enlace, pero no se pueden listar. Todo lo demás está cerrado.
 // Se pegan en Firebase → Firestore Database → Reglas → Publicar.
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -16,6 +17,25 @@ service cloud.firestore {
       }
       allow read, delete: if mine();
       allow create, update: if mine() && valid();
+    }
+    // Fotos propias, una por documento. El nombre es la huella de la imagen.
+    match /users/{uid}/photos/{hash} {
+      allow read, delete: if request.auth != null && request.auth.uid == uid;
+      allow create, update: if request.auth != null && request.auth.uid == uid
+        && hash.matches('[0-9a-f]{32}')
+        && request.resource.data.keys().hasOnly(['v', 'z'])
+        && request.resource.data.v is int
+        && request.resource.data.z is bytes
+        && request.resource.data.z.size() <= 1000000;
+    }
+    match /binders/{uid} {
+      allow get: if true;
+      allow delete: if request.auth != null && request.auth.uid == uid;
+      allow create, update: if request.auth != null && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['v', 'j'])
+        && request.resource.data.v is int
+        && request.resource.data.j is string
+        && request.resource.data.j.size() <= 900000;
     }
   }
 }

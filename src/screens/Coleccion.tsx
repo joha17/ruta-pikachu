@@ -16,7 +16,7 @@ import { alias, binderOpen, collection, formView, isEmpty, openKey, prices, sett
 import { Pocket } from '../ui/Pocket';
 import { PriceStatus } from '../ui/PriceStatus';
 import { go } from '../ui/router';
-import { syncConfigured, syncStatus } from '../sync/engine';
+import { syncStatus } from '../sync/engine';
 import { accountsReady } from '../sync/firebase';
 import { currentSheet, showSheet } from '../ui/sheetView';
 import { sharing } from '../ui/Share';
@@ -645,16 +645,16 @@ export function Coleccion() {
       <section class="panel empty-start">
         <h1>Tu colección</h1>
         <p>
-          Todavía no hay datos en este aparato. Si ya la usas en otro aparato, {accountsReady ? 'entra a tu cuenta o conecta Google Drive' : 'conecta Google Drive'} y se trae sola. También puedes
+          Todavía no hay datos en este aparato. Si ya la usas en otro aparato, entra a tu cuenta y se trae sola. También puedes
           restaurar un respaldo (.json) con tus cartas marcadas, hojas, Caja, precios y fotos.
         </p>
         <div class="row">
-          {syncConfigured && syncStatus.value === 'off' && (
+          {accountsReady && syncStatus.value === 'off' && (
             <button class="btn primary" onClick={() => go('respaldo')}>
-              {accountsReady ? 'Entrar o conectar Drive' : 'Traer desde Google Drive'}
+              Entrar a mi cuenta
             </button>
           )}
-          <button class={`btn${syncConfigured && syncStatus.value === 'off' ? '' : ' primary'}`} onClick={() => go('respaldo')}>
+          <button class={`btn${accountsReady && syncStatus.value === 'off' ? '' : ' primary'}`} onClick={() => go('respaldo')}>
             Restaurar un respaldo
           </button>
         </div>

@@ -1,13 +1,14 @@
-// «Siguiendo»: lee los binders publicados por otras personas (archivos públicos de su Drive).
+// «Siguiendo»: lee los binders publicados por otras personas (en su cuenta o en su Drive).
 // No hace falta iniciar sesión. Lo leído queda en memoria mientras la app está abierta.
 
 import { signal } from '@preact/signals';
 import { say } from './actions';
-import { addFollow, cleanPub, MAX_FOLLOWS, type PubProfile } from './model/follow';
+import { accountPubUid, addFollow, cleanPub, MAX_FOLLOWS, movedTo, type PubProfile } from './model/follow';
 import type { BinderPayload } from './model/share';
 import type { ShareWho } from './model/profile';
 import { collection, update } from './store';
 import { DriveError, readPublic } from './sync/drive';
+import { readBinder } from './sync/firebase';
 
 export type FollowView =
   | { st: 'loading' }
@@ -39,7 +40,9 @@ export function loadFollow(id: string, force = false): Promise<void> {
     try {
       let raw: unknown;
       try {
-        raw = JSON.parse(await readPublic(id));
+        raw = JSON.parse(await (accountPubUid(id) ? readBinder(accountPubUid(id)!) : readPublic(id)));
+        const to = accountPubUid(id) ? null : movedTo(raw);
+        if (to) raw = JSON.parse(await readBinder(accountPubUid(to)!));
       } catch (e) {
         if (e instanceof DriveError) throw e;
         raw = null;

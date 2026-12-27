@@ -1,5 +1,6 @@
 // Acciones de la interfaz: aplican una operación a la colección y ordenan las fotos.
 
+import { shrink } from './image';
 import { signal } from '@preact/signals';
 import * as store from './db';
 import { today } from './model/keys';
@@ -111,22 +112,6 @@ export function actUndoable(fn: (c: typeof collection.value, p: typeof prices.va
     for (const [, to] of ch.move ?? []) await store.deletePhoto(to);
     await reloadPhotos();
   };
-}
-
-/** Reduce una foto a máx. 1600 px y la guarda como JPEG (o la deja igual si ya es pequeña). */
-export async function shrink(file: Blob, max = 1600): Promise<Blob> {
-  try {
-    const bmp = await createImageBitmap(file);
-    const s = Math.min(1, max / Math.max(bmp.width, bmp.height));
-    if (s === 1 && file.size < 1.5e6) return file;
-    const cv = document.createElement('canvas');
-    cv.width = Math.round(bmp.width * s);
-    cv.height = Math.round(bmp.height * s);
-    cv.getContext('2d')!.drawImage(bmp, 0, 0, cv.width, cv.height);
-    return await new Promise<Blob>((r) => cv.toBlob((b) => r(b ?? file), 'image/jpeg', 0.88));
-  } catch {
-    return file;
-  }
 }
 
 export async function savePhoto(key: string, file: Blob, from: 'scan' | 'upload' = 'upload'): Promise<void> {

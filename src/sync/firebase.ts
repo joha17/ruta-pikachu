@@ -4,12 +4,15 @@
 // En Firestore cada persona tiene users/{uid}/files/{nombre}, con los mismos nombres que en Drive
 // (coleccion.json, precios.json, copia-AAAA-MM-DD.json). El contenido va comprimido (gzip).
 // Las reglas (firestore.rules) solo dejan entrar a cada quien a lo suyo.
-// Las fotos propias no se suben: se quedan en el aparato.
+// Las fotos propias van en users/{uid}/photos/{huella}, reducidas: el plan gratis da 1 GB entre todos.
+// El binder público va en binders/{uid}: cualquiera con el enlace lo lee, solo su dueño lo cambia.
 
+import type { CloudPhotos } from '../db';
+import { shrink } from '../image';
 import { FIREBASE_IN_CODE } from './config';
 import { COPY_PREFIX } from '../model/copies';
 import { today } from '../model/keys';
-import { DOC_NAME, DriveError, GOOGLE_CLIENT_ID, loadGis, type DriveFile, type Token } from './drive';
+import { DOC_NAME, DriveError, GOOGLE_CLIENT_ID, loadGis, PHOTO_PREFIX, type DriveFile, type Token } from './drive';
 import { PRICES_NAME } from './prices';
 
 const env = import.meta.env as Record<string, string | undefined> | undefined;
@@ -174,7 +177,8 @@ export async function renew(a: Account): Promise<Session> {
 /** Borra todo lo guardado en la nube y después la cuenta. La sesión debe ser recién iniciada. */
 export async function deleteAccount(s: Session): Promise<void> {
   const cloud = new Cloud(s.account.uid, s.token.access);
-  for (const f of await cloud.all()) await cloud.remove(f.id);
+  await cloud.removeBinder();
+  for (const f of [...(await cloud.all()), ...(await cloud.all('photos'))]) await cloud.remove(f.id);
   await auth(`${AUTH}/accounts:delete`, { idToken: s.token.access });
   copiesSeen.delete(s.account.uid);
 }
@@ -183,6 +187,9 @@ export async function deleteAccount(s: Session): Promise<void> {
 
 /** Tope de un documento de Firestore: 1 MiB, contando nombres y campos. */
 const MAX_BYTES = 1_000_000;
+
+/** Tope del binder público (igual que en firestore.rules). Va sin comprimir: lo puede escribir cualquiera. */
+const MAX_BINDER = 900_000;
 
 async function pipe(b: Blob, t: CompressionStream | DecompressionStream): Promise<Uint8Array<ArrayBuffer>> {
   return new Uint8Array(await new Response(b.stream().pipeThrough(t)).arrayBuffer());
@@ -207,6 +214,11 @@ interface FsDoc {
  */
 const copiesSeen = new Map<string, { day: string; files: DriveFile[] }>();
 
+/** Tamaño de las fotos en la nube: se ve bien en pantalla completa y pesa unos 200 KB. */
+const PHOTO_PX = 1200;
+const PHOTO_QUALITY = 0.82;
+const PHOTO_SMALL = 300_000;
+
 /** Los mismos métodos que `Drive`, sobre Firestore. El id de un archivo es su nombre. */
 export class Cloud {
   private seen = new Map<string, FsDoc>();
@@ -215,6 +227,8 @@ export class Cloud {
   constructor(
     private uid: string,
     private token: string,
+    /** Lo que se sabe de las fotos subidas. Se mira la lista completa una vez al día (cada foto listada es una lectura). */
+    private photos: CloudPhotos = { day: '', at: {} },
   ) {
     this.base = `${DOCS}/users/${encodeURIComponent(uid)}/files`;
   }
@@ -240,17 +254,23 @@ export class Cloud {
     return d;
   }
 
-  /** Todo lo guardado, sin el contenido. */
-  async all(): Promise<DriveFile[]> {
+  /** Dirección de un archivo: las fotos («foto-<huella>») van en su propia lista. */
+  private url(id: string): string {
+    return id.startsWith(PHOTO_PREFIX) ? `${DOCS}/users/${encodeURIComponent(this.uid)}/photos/${id.slice(PHOTO_PREFIX.length)}` : `${this.base}/${encodeURIComponent(id)}`;
+  }
+
+  /** Todo lo guardado (o todas las fotos), sin el contenido. */
+  async all(kind: 'files' | 'photos' = 'files'): Promise<DriveFile[]> {
+    const base = kind === 'files' ? this.base : `${DOCS}/users/${encodeURIComponent(this.uid)}/photos`;
     const out: DriveFile[] = [];
     let page = '';
     do {
       const q = new URLSearchParams({ pageSize: '100', 'mask.fieldPaths': 'v' });
       if (page) q.set('pageToken', page);
-      const r = await this.call(`${this.base}?${q}`);
+      const r = await this.call(`${base}?${q}`);
       const j = (r ? await r.json() : {}) as { documents?: FsDoc[]; nextPageToken?: string };
       for (const d of j.documents ?? []) {
-        const name = d.name.slice(d.name.lastIndexOf('/') + 1);
+        const name = (kind === 'photos' ? PHOTO_PREFIX : '') + d.name.slice(d.name.lastIndexOf('/') + 1);
         out.push({ id: name, name, createdTime: d.createTime });
       }
       page = j.nextPageToken ?? '';
@@ -264,8 +284,13 @@ export class Cloud {
       c = { day: today(), files: (await this.all()).filter((f) => f.name.startsWith(COPY_PREFIX)) };
       copiesSeen.set(this.uid, c);
     }
+    if (this.photos.day !== today()) {
+      this.photos.at = Object.fromEntries((await this.all('photos')).map((f) => [f.name.slice(PHOTO_PREFIX.length), f.createdTime ?? '']));
+      this.photos.day = today();
+    }
+    const photos = Object.entries(this.photos.at).map(([h, createdTime]) => ({ id: PHOTO_PREFIX + h, name: PHOTO_PREFIX + h, createdTime }));
     const main = await Promise.all([DOC_NAME, PRICES_NAME].map(async (name) => ({ name, d: await this.get(name) })));
-    return [...main.filter((x) => x.d).map(({ name, d }) => ({ id: name, name, createdTime: d!.createTime })), ...c.files];
+    return [...main.filter((x) => x.d).map(({ name, d }) => ({ id: name, name, createdTime: d!.createTime })), ...c.files, ...photos];
   }
 
   async read(id: string): Promise<Blob> {
@@ -305,10 +330,63 @@ export class Cloud {
     await this.put(id, body, t ? { updateTime: t } : { exists: true });
   }
 
+  // ---- Fotos propias ----
+
+  /** Baja una foto. Devuelve null si no está (la lista puede ser de hace unas horas). */
+  async photo(hash: string): Promise<Blob | null> {
+    const r = await this.call(this.url(PHOTO_PREFIX + hash));
+    const d = r ? ((await r.json()) as FsDoc) : null;
+    const z = d?.fields?.z?.bytesValue;
+    if (!z) {
+      delete this.photos.at[hash];
+      return null;
+    }
+    this.photos.at[hash] ??= d!.createTime ?? new Date().toISOString();
+    return new Blob([fromB64(z)]);
+  }
+
+  /** Sube una foto, reducida. Devuelve false si no cabe. */
+  async putPhoto(hash: string, blob: Blob): Promise<boolean> {
+    const small = await shrink(blob, PHOTO_PX, PHOTO_QUALITY, PHOTO_SMALL);
+    if (small.size > MAX_BYTES) return false;
+    const fields = { v: { integerValue: '1' }, z: { bytesValue: toB64(new Uint8Array(await small.arrayBuffer())) } };
+    await this.call(`${DOCS}:commit`, { method: 'POST', body: JSON.stringify({ writes: [{ update: { name: `${ROOT}/users/${this.uid}/photos/${hash}`, fields } }] }) });
+    this.photos.at[hash] = new Date().toISOString();
+    return true;
+  }
+
+  // ---- Binder público ----
+
+  /** Publica el binder, o lo pone al día. Al poner al día, devuelve false si ya no estaba publicado. */
+  async putBinder(json: string, first: boolean): Promise<boolean> {
+    if (new Blob([json]).size > MAX_BINDER) throw new DriveError('Tu binder es demasiado grande para publicarlo con la cuenta.');
+    const write = {
+      update: { name: `${ROOT}/binders/${this.uid}`, fields: { v: { integerValue: '1' }, j: { stringValue: json } } },
+      ...(first ? {} : { currentDocument: { exists: true } }),
+    };
+    return !!(await this.call(`${DOCS}:commit`, { method: 'POST', body: JSON.stringify({ writes: [write] }) }));
+  }
+
+  async removeBinder(): Promise<void> {
+    await this.call(`${DOCS}/binders/${encodeURIComponent(this.uid)}`, { method: 'DELETE' });
+  }
+
   async remove(id: string): Promise<void> {
-    await this.call(`${this.base}/${encodeURIComponent(id)}`, { method: 'DELETE' });
+    await this.call(this.url(id), { method: 'DELETE' });
     this.seen.delete(id);
+    if (id.startsWith(PHOTO_PREFIX)) delete this.photos.at[id.slice(PHOTO_PREFIX.length)];
     const c = copiesSeen.get(this.uid);
     if (c) c.files = c.files.filter((f) => f.id !== id);
   }
+}
+
+/** Lee el binder que alguien publicó con su cuenta, sin iniciar sesión. */
+export async function readBinder(uid: string): Promise<string> {
+  if (!accountsReady) throw new DriveError('Esta versión de la app no puede abrir binders publicados con una cuenta.');
+  const r = await send(`${DOCS}/binders/${encodeURIComponent(uid)}?key=${encodeURIComponent(API_KEY)}`, {});
+  if (r.status === 404) throw new DriveError('Este binder ya no está publicado (o el enlace está incompleto).');
+  if (r.status === 429 || r.status >= 500) throw new DriveError('El servicio está ocupado. Prueba en un rato.');
+  if (!r.ok) throw new DriveError(`No se pudo abrir este binder (${r.status}).`);
+  const d = (await r.json()) as { fields?: { j?: { stringValue?: string } } };
+  return d.fields?.j?.stringValue ?? '';
 }
