@@ -1,8 +1,10 @@
-// Panel «Sincronizar con Google Drive» (en la pantalla Respaldo) y el indicador de arriba.
+// Panel «Sincronizar» (cuenta o Google Drive) (en la pantalla Respaldo) y el indicador de arriba.
 
 import { useEffect, useState } from 'preact/hooks';
 import { say } from '../actions';
+import { accountsReady } from '../sync/firebase';
 import { go } from '../ui/router';
+import { BorrarCuenta, Entrar } from './Cuenta';
 import { copySummary, type DailyCopy } from '../model/copies';
 import { fmtDate } from '../model/money';
 import {
@@ -12,7 +14,9 @@ import {
   readCopy,
   refreshCopies,
   restoreCopy,
+  syncAccount,
   syncConfigured,
+  syncDest,
   syncLast,
   syncMsg,
   syncNowFromTap,
@@ -26,7 +30,7 @@ const LABEL: Record<SyncStatus, string> = {
   pending: 'Subiendo en unos segundos',
   syncing: 'Sincronizando…',
   offline: 'Sin conexión',
-  login: 'En pausa: falta reconectar con Google',
+  login: 'En pausa: falta reconectar',
   error: 'No se pudo sincronizar',
 };
 
@@ -49,14 +53,14 @@ export function SyncChip() {
   const cls = s === 'ok' ? ' ok' : s === 'syncing' ? '' : ' warn';
   // Todo al día: solo la nube, sin texto. Los demás estados sí se explican.
   const short = s === 'ok' ? '' : s === 'syncing' ? 'Sincronizando…' : s === 'pending' ? 'Por subir' : s === 'offline' ? 'Sin conexión' : s === 'login' ? 'Reconectar' : 'Error, se reintenta';
-  const title = `Google Drive: ${LABEL[s]}${syncLast.value ? ` · última vez ${cuando(syncLast.value)}` : ''}`;
+  const title = `${syncDest.value === 'cuenta' ? 'Tu cuenta' : 'Google Drive'}: ${LABEL[s]}${syncLast.value ? ` · última vez ${cuando(syncLast.value)}` : ''}`;
   return (
     <button
       class={`chip sync-chip${cls}`}
       data-sync-tap
       title={title}
       aria-label={title}
-      onClick={() => (s === 'login' ? void syncNowFromTap() : go('respaldo'))}
+      onClick={() => (s === 'login' && syncDest.value === 'drive' ? void syncNowFromTap() : go('respaldo'))}
     >
       ☁{short && <span class="sync-txt"> {short}</span>}
     </button>
@@ -140,7 +144,7 @@ function Copias() {
 
   return (
     <div class="copias">
-      <h4>Copias diarias en Drive</h4>
+      <h4>Copias diarias</h4>
       <p class="hint">
         Cada día que sincronizas se guarda sola una copia de tu colección (cartas, hojas, caja, metas y avisos), y quedan las últimas 7. Sirve para volver atrás si
         borras algo por error. Las fotos y los precios no cambian al volver.
@@ -186,9 +190,30 @@ function Copias() {
   );
 }
 
+/** Lo de siempre: conectar con Google Drive. */
+function ConectarDrive({ busy, run }: { busy: boolean; run: (fn: () => Promise<void>, done?: string) => Promise<void> }) {
+  return syncConfigured ? (
+    <>
+      <p>
+        Se guarda en una carpeta oculta de <b>tu</b> Google Drive que solo esta app puede ver. También sincroniza tus fotos.
+      </p>
+      <p class="hint">Conecta con la misma cuenta de Google en cada aparato.</p>
+      <div class="row">
+        <button class="btn primary" data-sync-tap disabled={busy} onClick={() => void run(connect, 'Sincronización activada.')}>
+          {busy ? 'Conectando…' : 'Conectar con Google Drive'}
+        </button>
+      </div>
+    </>
+  ) : (
+    <p class="msg warn">Falta un paso de configuración en Google antes de poder conectarla.</p>
+  );
+}
+
 export function Sincronizar() {
   const [busy, setBusy] = useState(false);
+  const [how, setHow] = useState<'cuenta' | 'drive'>(accountsReady ? 'cuenta' : 'drive');
   const s = syncStatus.value;
+  const account = syncDest.value === 'cuenta';
 
   async function run(fn: () => Promise<void>, done?: string) {
     setBusy(true);
@@ -203,62 +228,77 @@ export function Sincronizar() {
   }
 
   async function off() {
-    if (!confirm('¿Dejar de sincronizar este aparato? Tu colección se queda aquí y en Drive; solo dejan de juntarse.')) return;
-    await run(disconnect, 'Sincronización apagada en este aparato.');
+    const q = account
+      ? '¿Salir de tu cuenta en este aparato? Tu colección se queda aquí y en la cuenta; solo dejan de juntarse.'
+      : '¿Dejar de sincronizar este aparato? Tu colección se queda aquí y en Drive; solo dejan de juntarse.';
+    if (!confirm(q)) return;
+    await run(disconnect, account ? 'Saliste de tu cuenta en este aparato.' : 'Sincronización apagada en este aparato.');
   }
 
   return (
     <div class="panel sync">
-      <h3>Sincronizar con Google Drive</h3>
+      <h3>Sincronizar tus aparatos</h3>
       <p>
-        Lo que agregues en el celular aparece en la computadora, y al revés. Se guarda en una carpeta oculta de <b>tu</b> Google Drive que solo esta app puede ver.
-        Sin conexión sigue funcionando igual y se pone al día después.{' '}
+        Lo que agregues en el celular aparece en la computadora, y al revés. Sin conexión sigue funcionando igual y se pone al día después.{' '}
         <a href={`${import.meta.env.BASE_URL}privacidad.html`} target="_blank" rel="noopener">
           Privacidad
         </a>
       </p>
       {s === 'off' ? (
         <>
-          {syncConfigured ? (
-            <>
-              <p class="hint">
-                Conecta con la misma cuenta de Google en cada aparato. Si los dos ya tenían cartas, se juntan; si una misma cosa es distinta, gana lo que ya estaba en Drive.
-              </p>
-              <div class="row">
-                <button class="btn primary" data-sync-tap disabled={busy} onClick={() => void run(connect, 'Sincronización activada.')}>
-                  {busy ? 'Conectando…' : 'Conectar con Google Drive'}
-                </button>
-              </div>
-            </>
-          ) : (
-            <p class="msg warn">Falta un paso de configuración en Google antes de poder conectarla.</p>
+          {accountsReady && (
+            <div class="sync-how" role="group" aria-label="Dónde guardar tu colección">
+              <button class="btn" aria-pressed={how === 'cuenta'} onClick={() => setHow('cuenta')}>
+                Con una cuenta
+              </button>
+              <button class="btn" aria-pressed={how === 'drive'} onClick={() => setHow('drive')}>
+                Con Google Drive
+              </button>
+            </div>
           )}
-          {syncMsg.value && <p class="msg warn">{syncMsg.value}</p>}
+          {how === 'cuenta' ? <Entrar /> : <ConectarDrive busy={busy} run={run} />}
+          <p class="hint">
+            Es opcional: sin esto, tu colección se queda solo en este aparato. Si los dos aparatos ya tenían cartas, se juntan; si una misma cosa es distinta, gana lo
+            que ya estaba guardado.
+          </p>
+          {how === 'drive' && syncMsg.value && <p class="msg warn">{syncMsg.value}</p>}
         </>
       ) : (
         <>
+          {account && (
+            <p>
+              Cuenta: <b class="acc-mail">{syncAccount.value}</b>
+            </p>
+          )}
           <p class={`msg${s === 'ok' ? ' ok' : s === 'syncing' ? '' : ' warn'}`} role="status">
             Estado: <b>{LABEL[s]}</b>
             {syncLast.value && ` · última sincronización ${cuando(syncLast.value)}`}
           </p>
           {syncMsg.value && <p class={`msg${s === 'ok' ? '' : ' warn'}`}>{syncMsg.value}</p>}
-          {s === 'login' && (
+          {s === 'login' && account && <Entrar again />}
+          {s === 'login' && !account && (
             <p class="hint">Por seguridad, Google da una sesión de una hora. Tus cambios se guardan aquí mientras tanto y suben solos apenas se renueva.</p>
           )}
           <p class="hint">
             Es automática: cada cambio se sube solo a los pocos segundos, y al abrir o volver a la app se baja lo de tus otros aparatos. La nube ☁ de arriba dice
-            cómo va: sola = todo al día. El botón queda por si quieres forzarla.
+            cómo va: sola = todo al día.
           </p>
           <div class="row">
-            <button class="btn primary" data-sync-tap disabled={busy || s === 'syncing'} onClick={() => void run(syncNowFromTap)}>
-              {s === 'syncing' ? 'Sincronizando…' : s === 'login' ? 'Reconectar con Google' : 'Sincronizar ahora'}
-            </button>
+            {!(s === 'login' && account) && (
+              <button class="btn primary" data-sync-tap disabled={busy || s === 'syncing'} onClick={() => void run(syncNowFromTap)}>
+                {s === 'syncing' ? 'Sincronizando…' : s === 'login' ? 'Reconectar con Google' : 'Sincronizar ahora'}
+              </button>
+            )}
             <button class="btn quiet" disabled={busy} onClick={() => void off()}>
-              Desconectar
+              {account ? 'Salir de la cuenta' : 'Desconectar'}
             </button>
           </div>
-          <p class="hint">La clave de Claude y el tema no se sincronizan: cada aparato tiene los suyos. Los precios sí: por carta se queda el más reciente, así los totales dan igual en todos.</p>
+          <p class="hint">
+            {account && 'Tus fotos propias se quedan en este aparato: haz un respaldo para no perderlas. '}
+            La clave de Claude y el tema no se sincronizan: cada aparato tiene los suyos. Los precios sí: por carta se queda el más reciente.
+          </p>
           <Copias />
+          {account && <BorrarCuenta />}
         </>
       )}
       {!syncConfigured && <Guia />}

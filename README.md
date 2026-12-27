@@ -1,8 +1,8 @@
 # Ruta Pikachu
 
 PWA instalable para llevar mi colección de cartas Pokémon: hojas de 9 bolsillos, Caja, lista de
-compras, binder, precios de TCGplayer (vía TCGdex) y escáner. Todo vive en el aparato (IndexedDB);
-no hay servidor.
+compras, binder, precios de TCGplayer (vía TCGdex) y escáner. Todo vive en el aparato (IndexedDB).
+Sincronizar es opcional: con una cuenta (Firebase) o con Google Drive.
 
 ## Uso
 
@@ -35,6 +35,20 @@ npm run preview    # servir el build (prueba de PWA y sin conexión)
 - «Restaurar un respaldo» revisa el archivo, muestra qué trae y, si confirmas, reemplaza todo lo del aparato.
 - Si hay colección y el último respaldo tiene más de 7 días (o nunca hubo), sale un aviso arriba.
 - Los respaldos llevan fotos personales: `.gitignore` ignora `ruta-pikachu-respaldo-*.json`.
+
+## Cuentas (Firebase)
+
+Para quien no quiere usar Drive: entra con correo y clave o con Google (Ajustes → «Sincronizar tus aparatos»).
+Cada aparato usa una cuenta **o** Drive, nunca los dos.
+
+- `src/sync/firebase.ts` habla con Firebase por REST (sin SDK). `src/sync/engine.ts` y `merge.ts` son los mismos de Drive.
+- Firestore: `users/{uid}/files/{coleccion.json | precios.json | copia-AAAA-MM-DD.json}`, comprimidos con gzip (tope 1 MB cada
+  uno). Cada escritura exige que nadie haya guardado desde la lectura; si no, se combina otra vez.
+- Las fotos propias no se suben (el plan gratis no da para eso).
+- `firestore.rules` es lo que protege los datos: hay que publicarlas en Firebase → Firestore Database → Reglas. Si cambian aquí,
+  se publican otra vez a mano.
+- `npm run test:firebase` corre las pruebas de cuentas contra el emulador oficial, con esas reglas (necesita Java 21+).
+- La configuración pública va en `src/sync/config.ts` (`FIREBASE_IN_CODE`). Vacía = las cuentas no se muestran.
 
 ## Sincronizar con Google Drive
 

@@ -11,6 +11,8 @@ vi.mock('@capacitor/core', () => ({ Capacitor: { isNativePlatform: () => true },
 
 const { signIn, SCOPE, SCOPE_FILE, DRIVE_API_KEY } = await import('../src/sync/drive');
 
+const { signInGoogle } = await import('../src/sync/firebase');
+
 describe('Google en la app Android', () => {
   beforeEach(() => void (calls = []));
 
@@ -41,6 +43,17 @@ describe('Google en la app Android', () => {
   it('avisa si falta un permiso', async () => {
     reply = async () => ({ access: 'tok', expiresIn: 3600, scopes: [SCOPE] });
     await expect(signIn(false, false, [SCOPE_FILE])).rejects.toThrow(/Falta marcar/);
+  });
+
+  it('«Entrar con Google» de las cuentas también usa el permiso de Android', async () => {
+    reply = async () => ({ access: 'tok', expiresIn: 3600, scopes: ['openid', 'https://www.googleapis.com/auth/userinfo.email'] });
+    let body = '';
+    vi.stubGlobal('fetch', async (_u: string, o: RequestInit) => ((body = String(o.body)), Response.json({ idToken: 'id', refreshToken: 'r', localId: 'u1', email: 'a@b.c' })));
+    const s = await signInGoogle();
+    vi.unstubAllGlobals();
+    expect(calls).toEqual([{ scopes: ['openid', 'email'], silent: false }]);
+    expect(body).toContain('access_token=tok');
+    expect(s.account.uid).toBe('u1');
   });
 
   it('no usa la clave de la web para leer binders', () => expect(DRIVE_API_KEY).toBe(''));

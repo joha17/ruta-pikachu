@@ -139,11 +139,10 @@ export async function signIn(firstTime: boolean, silent = false, extra: string[]
 }
 
 /** En la app Android: el permiso lo da Google Play Services y se renueva sin tocar nada. */
-async function signInNative(silent: boolean, extra: string[]): Promise<Token> {
-  const scopes = [SCOPE, ...extra];
-  let r: Awaited<ReturnType<typeof GoogleAuth.authorize>>;
+export async function nativeToken(scopes: string[], silent: boolean): Promise<Token> {
   try {
-    r = await GoogleAuth.authorize({ scopes, silent });
+    const r = await GoogleAuth.authorize({ scopes, silent });
+    return { access: r.access, exp: Date.now() + Math.max(60, r.expiresIn - 120) * 1000, scope: r.scopes.join(' ') };
   } catch (e) {
     const { code, message } = e as { code?: string; message?: string };
     if (code === 'OFFLINE') throw new DriveError('Sin conexión con Google.', false, true);
@@ -153,8 +152,13 @@ async function signInNative(silent: boolean, extra: string[]): Promise<Token> {
     if (code === 'CONSENT') throw new DriveError('Google necesita que confirmes el permiso.', true);
     throw new DriveError(`Google no dio permiso a la app Android${message ? ` (${message})` : ''}.`, true);
   }
-  if (!scopes.every((x) => r.scopes.includes(x))) throw new DriveError('Falta marcar el permiso de Drive en la pantalla de Google. Vuelve a intentar.', true);
-  return { access: r.access, exp: Date.now() + Math.max(60, r.expiresIn - 120) * 1000, scope: r.scopes.join(' ') };
+}
+
+async function signInNative(silent: boolean, extra: string[]): Promise<Token> {
+  const scopes = [SCOPE, ...extra];
+  const t = await nativeToken(scopes, silent);
+  if (!scopes.every((x) => hasScope(t, x))) throw new DriveError('Falta marcar el permiso de Drive en la pantalla de Google. Vuelve a intentar.', true);
+  return t;
 }
 
 /** Quita el permiso en Google (al «Desconectar»). */

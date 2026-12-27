@@ -9,6 +9,7 @@
     "build:android": "tsc --noEmit && NATIVE=1 vite build && cap sync android",
     "preview": "vite preview",
     "test": "vitest run",
+    "test:firebase": "npx -y firebase-tools@15 emulators:exec --only auth,firestore --project demo-ruta \"FIREBASE_EMU=127.0.0.1 vitest run tests/cuenta.test.ts\"",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

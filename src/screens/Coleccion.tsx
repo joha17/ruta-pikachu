@@ -17,6 +17,7 @@ import { Pocket } from '../ui/Pocket';
 import { PriceStatus } from '../ui/PriceStatus';
 import { go } from '../ui/router';
 import { syncConfigured, syncStatus } from '../sync/engine';
+import { accountsReady } from '../sync/firebase';
 import { currentSheet, showSheet } from '../ui/sheetView';
 import { sharing } from '../ui/Share';
 import { ValueChart } from '../ui/ValueChart';
@@ -644,13 +645,13 @@ export function Coleccion() {
       <section class="panel empty-start">
         <h1>Tu colección</h1>
         <p>
-          Todavía no hay datos en este aparato. Si ya la usas en otro aparato, conecta Google Drive y se trae sola. También puedes
+          Todavía no hay datos en este aparato. Si ya la usas en otro aparato, {accountsReady ? 'entra a tu cuenta o conecta Google Drive' : 'conecta Google Drive'} y se trae sola. También puedes
           restaurar un respaldo (.json) con tus cartas marcadas, hojas, Caja, precios y fotos.
         </p>
         <div class="row">
           {syncConfigured && syncStatus.value === 'off' && (
             <button class="btn primary" onClick={() => go('respaldo')}>
-              Traer desde Google Drive
+              {accountsReady ? 'Entrar o conectar Drive' : 'Traer desde Google Drive'}
             </button>
           )}
           <button class={`btn${syncConfigured && syncStatus.value === 'off' ? '' : ' primary'}`} onClick={() => go('respaldo')}>

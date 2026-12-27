@@ -20,7 +20,7 @@ export interface Problem {
 export interface HealthInput {
   /** Aviso con la app cerrada en este aparato (null si está apagado). */
   nube: { token?: string; error?: string; status?: number; expires?: string; last?: string; remoteLast?: string } | null;
-  sync: { status: string; last: string; msg?: string };
+  sync: { status: string; last: string; msg?: string; account?: boolean };
   now: Date;
 }
 
@@ -72,10 +72,12 @@ export function problems({ nube, sync, now }: HealthInput): Problem[] {
     }
   }
   if (sync.status === 'error') {
-    out.push({ id: 'drive', where: 'drive', text: `No se pudo sincronizar con Google Drive${sync.msg ? `: ${sync.msg}` : '.'}` });
+    out.push({ id: 'drive', where: 'drive', text: `No se pudo sincronizar con ${sync.account ? 'tu cuenta' : 'Google Drive'}${sync.msg ? `: ${sync.msg}` : '.'}` });
   } else if (sync.status === 'login' && sync.last && t - Date.parse(sync.last) > DRIVE_PAUSE_DAYS * DAY) {
     const d = Math.floor((t - Date.parse(sync.last)) / DAY);
-    out.push({ id: 'drive', where: 'drive', text: `La sincronización con Google Drive está en pausa hace ${d} días: la sesión de Google caducó. Toca «Reconectar» arriba.` });
+    out.push({ id: 'drive', where: 'drive', text: sync.account
+        ? `La sincronización con tu cuenta está en pausa hace ${d} días: vuelve a entrar.`
+        : `La sincronización con Google Drive está en pausa hace ${d} días: la sesión de Google caducó. Toca «Reconectar» arriba.` });
   }
   return out;
 }
