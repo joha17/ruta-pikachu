@@ -202,3 +202,28 @@ Para activarlo (una sola vez):
   ni a la caché del service worker.
 - Mis fotos solo viven en el aparato y en mis respaldos.
 - Nada personal ni claves de API en la URL. La foto solo se envía a Anthropic cuando tocas «Preguntar a Claude».
+
+## App Android (Capacitor)
+
+La misma app dentro de una app Android (`android/`, paquete `io.github.joha17.rutapikachu`). La web no cambia:
+lo propio de Android está en `src/native.ts` y en tres archivos Java.
+
+- **Google Drive**: `GoogleAuthPlugin.java` pide el permiso con Google Play Services (el inicio de sesión
+  web no funciona en un WebView) y lo renueva sin tocar nada mientras la app está abierta.
+- **Compartir y descargar**: abren el menú «Compartir» de Android (`CacheFilePlugin.java` guarda el archivo temporal).
+- El historial de precios se baja de la web publicada. Los enlaces compartidos también llevan a la web.
+- Todavía no: notificaciones de Android, lector de texto nativo y «Siguiendo» (necesita su propia clave de API).
+
+Compilar (JDK 21 y SDK de Android 36, con `ANDROID_HOME`):
+
+```bash
+export RUTA_KEYSTORE=/ruta/a/ruta-pikachu.keystore RUTA_KEYSTORE_PASS=…
+npm run build:android && (cd android && ./gradlew assembleRelease)
+```
+
+El APK queda en `android/app/build/outputs/apk/release/`. La firma nunca va al repo y tiene que ser siempre la
+misma: con otra, Android no actualiza la app y Google no la reconoce.
+
+Una sola vez, en el **mismo** proyecto de Google Cloud de la web: Google Auth Platform → **Clientes** → **Crear
+cliente** → **Android**, con el nombre del paquete y la huella SHA-1 de la firma
+(`keytool -list -v -keystore ruta-pikachu.keystore`).

@@ -1,34 +1,40 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const authorize = vi.fn();
-vi.mock('@capacitor/core', () => ({ Capacitor: { isNativePlatform: () => true }, registerPlugin: () => ({ authorize }) }));
+// Función simple y no vi.fn(): Vitest marca como fallo un mock que rechaza aunque la app lo atrape.
+let calls: unknown[] = [];
+let reply: () => Promise<unknown>;
+const authorize = (o: unknown) => (calls.push(o), reply());
+const fail = async (code: string) => {
+  throw Object.assign(new Error('x'), { code });
+};
+vi.mock('@capacitor/core', () => ({ Capacitor: { isNativePlatform: () => true }, registerPlugin: () => ({ authorize: (o: unknown) => authorize(o) }) }));
 
 const { signIn, SCOPE, SCOPE_FILE, DRIVE_API_KEY } = await import('../src/sync/drive');
 
 describe('Google en la app Android', () => {
-  beforeEach(() => authorize.mockReset());
+  beforeEach(() => void (calls = []));
 
   it('usa el permiso de Android y guarda cuánto dura', async () => {
-    authorize.mockResolvedValue({ access: 'tok', expiresIn: 3600, scopes: [SCOPE] });
+    reply = async () => ({ access: 'tok', expiresIn: 3600, scopes: [SCOPE] });
     const t = await signIn(false, true);
-    expect(authorize).toHaveBeenCalledWith({ scopes: [SCOPE], silent: true });
+    expect(calls).toEqual([{ scopes: [SCOPE], silent: true }]);
     expect(t.access).toBe('tok');
     expect(t.exp).toBeGreaterThan(Date.now() + 3400_000);
     expect(t.exp).toBeLessThan(Date.now() + 3600_000);
   });
 
   it('sin internet no pide iniciar sesión otra vez', async () => {
-    authorize.mockRejectedValue({ code: 'OFFLINE' });
-    await expect(signIn(false, true)).rejects.toMatchObject({ auth: false, offline: true });
+    reply = () => fail('OFFLINE');
+    expect(await signIn(false, true).catch((e: unknown) => e)).toMatchObject({ auth: false, offline: true });
   });
 
   it('si Google tiene que preguntar algo, pide reconectar', async () => {
-    authorize.mockRejectedValue({ code: 'CONSENT' });
-    await expect(signIn(false, true)).rejects.toMatchObject({ auth: true });
+    reply = () => fail('CONSENT');
+    expect(await signIn(false, true).catch((e: unknown) => e)).toMatchObject({ auth: true });
   });
 
   it('avisa si falta un permiso', async () => {
-    authorize.mockResolvedValue({ access: 'tok', expiresIn: 3600, scopes: [SCOPE] });
+    reply = async () => ({ access: 'tok', expiresIn: 3600, scopes: [SCOPE] });
     await expect(signIn(false, false, [SCOPE_FILE])).rejects.toThrow(/Falta marcar/);
   });
 

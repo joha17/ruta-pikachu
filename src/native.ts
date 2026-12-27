@@ -15,6 +15,9 @@ export interface GoogleAuthPlugin {
 /** android/app/src/main/java/io/github/joha17/rutapikachu/GoogleAuthPlugin.java */
 export const GoogleAuth = registerPlugin<GoogleAuthPlugin>('GoogleAuth');
 
+/** android/app/src/main/java/io/github/joha17/rutapikachu/CacheFilePlugin.java */
+const CacheFile = registerPlugin<{ write(o: { name: string; data: string; append: boolean }): Promise<{ uri: string }> }>('CacheFile');
+
 /** Tamaño de cada trozo al pasar un archivo a Android (múltiplo de 3: el base64 se puede pegar). */
 const CHUNK = 3 * 256 * 1024;
 
@@ -27,11 +30,9 @@ async function b64(b: Blob): Promise<string> {
 
 /** Escribe el archivo en la caché de la app, por trozos (un respaldo con fotos puede ser grande). */
 async function toCache(file: File): Promise<string> {
-  const { Filesystem, Directory } = await import('@capacitor/filesystem');
-  const path = `compartir/${file.name.replace(/[\\/]/g, '-')}`;
-  const at = { path, directory: Directory.Cache };
-  const { uri } = await Filesystem.writeFile({ ...at, data: await b64(file.slice(0, CHUNK)), recursive: true });
-  for (let i = CHUNK; i < file.size; i += CHUNK) await Filesystem.appendFile({ ...at, data: await b64(file.slice(i, i + CHUNK)) });
+  const name = file.name.replace(/[\\/]/g, '-');
+  let { uri } = await CacheFile.write({ name, data: await b64(file.slice(0, CHUNK)), append: false });
+  for (let i = CHUNK; i < file.size; i += CHUNK) ({ uri } = await CacheFile.write({ name, data: await b64(file.slice(i, i + CHUNK)), append: true }));
   return uri;
 }
 
