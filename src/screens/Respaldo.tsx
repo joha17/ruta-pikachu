@@ -1,5 +1,6 @@
 // Respaldo: descargar o compartir un .json con todo y restaurarlo.
 
+import { isNative } from '../native';
 import { useState } from 'preact/hooks';
 import { say } from '../actions';
 import { canShareFile, download, makeBackup, markBackedUp, restoreBackup, sizeText, type BackupFile } from '../backup';
@@ -61,9 +62,13 @@ function Hacer() {
   async function onDownload() {
     const f = made ?? (await prepare());
     if (!f) return;
-    download(f.file);
+    try {
+      if (!(await download(f.file))) return;
+    } catch {
+      return say('No se pudo guardar el respaldo.', false);
+    }
     await markBackedUp();
-    say('Respaldo descargado.');
+    say(isNative ? 'Respaldo enviado.' : 'Respaldo descargado.');
   }
 
   async function onShare() {
@@ -221,11 +226,15 @@ function Exportar() {
     }
   }
 
-  function onDownload(kind: ExportKind) {
+  async function onDownload(kind: ExportKind) {
     const f = file(kind);
     if (!f) return;
-    download(f);
-    say(kind === 'xlsx' ? 'Excel descargado.' : 'CSV descargado.');
+    try {
+      if (!(await download(f))) return;
+    } catch {
+      return say('No se pudo guardar el archivo.', false);
+    }
+    say(`${kind === 'xlsx' ? 'Excel' : 'CSV'} ${isNative ? 'enviado' : 'descargado'}.`);
   }
 
   async function onShare() {

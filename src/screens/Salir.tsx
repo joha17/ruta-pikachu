@@ -3,6 +3,7 @@
 
 import { useEffect, useState } from 'preact/hooks';
 import { download, makeBackup, markBackedUp } from '../backup';
+import { isNative } from '../native';
 import { nube } from '../nube';
 import { claudeCfg, loadClaudeCfg } from '../scan/claude';
 import { photoKeys } from '../store';
@@ -35,9 +36,10 @@ export function Salir({ onCancel }: { onCancel: () => void }) {
     setBusy('respaldo');
     setErr('');
     try {
-      download((await makeBackup()).file);
-      await markBackedUp();
-      setSaved(true);
+      if (await download((await makeBackup()).file)) {
+        await markBackedUp();
+        setSaved(true);
+      }
     } catch (e) {
       setErr(`No se pudo hacer el respaldo: ${e instanceof Error ? e.message : String(e)}`);
     }
@@ -84,7 +86,7 @@ export function Salir({ onCancel }: { onCancel: () => void }) {
       <p class="hint">
         También se borra de aquí el historial de precios de este aparato{keys && `, y ${keys}`}. El respaldo guarda todo menos las claves.
       </p>
-      {saved && <p class="msg ok">Respaldo descargado. Revisa que esté en tus descargas antes de salir.</p>}
+      {saved && <p class="msg ok">{isNative ? 'Respaldo enviado. Revisa que haya quedado guardado antes de salir.' : 'Respaldo descargado. Revisa que esté en tus descargas antes de salir.'}</p>}
       {err && <p class="msg warn">{err}</p>}
       <div class="row">
         <button class="btn" disabled={!!busy} onClick={() => void backup()}>

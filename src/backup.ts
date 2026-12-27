@@ -37,10 +37,19 @@ export async function markBackedUp(now = new Date()): Promise<void> {
   await updateSettings({ lastBackup: now.toISOString() });
 }
 
-/** Descarga el archivo (en Android queda en «Descargas»). */
-export function download(file: File): void {
+/** Descarga el archivo (en Android queda en «Descargas»). Devuelve false si no se guardó. */
+export async function download(file: File): Promise<boolean> {
   // La app Android no tiene «Descargas» del navegador: el menú deja guardarlo en Archivos o en Drive.
-  if (isNative) return void nativeShare({ files: [file], title: file.name }).catch(() => undefined);
+  // Cancelarlo no es guardar: quien llama no debe darlo por hecho (podría vaciar el aparato).
+  if (isNative) {
+    try {
+      await nativeShare({ files: [file], title: file.name });
+      return true;
+    } catch (e) {
+      if ((e as Error)?.name === 'AbortError') return false;
+      throw e;
+    }
+  }
   const url = URL.createObjectURL(file);
   const a = document.createElement('a');
   a.href = url;
@@ -49,6 +58,7 @@ export function download(file: File): void {
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 30_000);
+  return true;
 }
 
 /** ¿Este aparato puede compartir el archivo (a Drive, correo…)? */

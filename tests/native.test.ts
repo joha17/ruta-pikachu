@@ -7,7 +7,9 @@ const authorize = (o: unknown) => (calls.push(o), reply());
 const fail = async (code: string) => {
   throw Object.assign(new Error('x'), { code });
 };
-vi.mock('@capacitor/core', () => ({ Capacitor: { isNativePlatform: () => true }, registerPlugin: () => ({ authorize: (o: unknown) => authorize(o) }) }));
+vi.mock('@capacitor/core', () => ({ Capacitor: { isNativePlatform: () => true }, registerPlugin: () => ({ authorize: (o: unknown) => authorize(o), write: async () => ({ uri: 'file:///x' }) }) }));
+let share: () => Promise<unknown>;
+vi.mock('@capacitor/share', () => ({ Share: { share: () => share() } }));
 
 const { signIn, SCOPE, SCOPE_FILE, DRIVE_API_KEY } = await import('../src/sync/drive');
 
@@ -57,4 +59,17 @@ describe('Google en la app Android', () => {
   });
 
   it('no usa la clave de la web para leer binders', () => expect(DRIVE_API_KEY).toBe(''));
+});
+
+describe('guardar un respaldo en la app Android', () => {
+  it('cancelar el menú «Compartir» no cuenta como guardado', async () => {
+    const { download } = await import('../src/backup');
+    const f = new File(['{}'], 'r.json');
+    share = async () => ({});
+    expect(await download(f)).toBe(true);
+    share = async () => {
+      throw new Error('Share canceled');
+    };
+    expect(await download(f)).toBe(false);
+  });
 });
