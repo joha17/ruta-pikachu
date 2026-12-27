@@ -26,17 +26,34 @@
 <main>
 <div class="card">
   <h1>Política de privacidad</h1>
-  <p class="date">Ruta Pikachu · actualizada el 20 de noviembre de 2026</p>
+  <p class="date">Ruta Pikachu · actualizada el 27 de diciembre de 2026</p>
 
-  <p>Ruta Pikachu es una app gratuita para llevar una colección de cartas Pokémon. Es una página estática en GitHub Pages:
-    <strong>no tiene servidor propio, cuentas ni publicidad, y no usa analítica ni cookies de seguimiento.</strong></p>
+  <p>Ruta Pikachu es una app gratuita para llevar una colección de cartas Pokémon. Funciona sin cuenta.
+    <strong>No tiene publicidad, y no usa analítica ni cookies de seguimiento.</strong></p>
 
   <h2>Dónde quedan tus datos</h2>
-  <p>Tu colección, precios, fotos, alertas y ajustes se guardan solo en tu aparato, en el almacenamiento del navegador
-    (IndexedDB). Nadie más, incluido el autor de la app, puede verlos. Si borras los datos del sitio, se borran.</p>
+  <p>Tu colección, precios, fotos, alertas y ajustes se guardan en tu aparato, en el almacenamiento del navegador
+    (IndexedDB). Si no activas la sincronización, nadie más, incluido el autor de la app, puede verlos. Si borras los datos del
+    sitio, se borran. Para tenerlos en varios aparatos puedes elegir una cuenta o Google Drive.</p>
+
+  <h2>Cuenta (opcional)</h2>
+  <p>Si creas una cuenta, se guarda en <strong>Firebase</strong>, un servicio de Google que el autor de la app administra:</p>
+  <ul>
+    <li><strong>Qué se guarda:</strong> tu correo; tu colección (cartas, hojas, Caja, metas, alertas, lo que anotaste que pagaste
+      y tu perfil, con su foto si pusiste una); los últimos precios, y hasta 7 copias diarias de la colección. Si entras con
+      Google, Firebase recibe también los datos básicos de tu cuenta de Google. Las fotos de tus cartas no se suben.</li>
+    <li><strong>Tu clave</strong> la maneja Firebase; el autor de la app no puede verla.</li>
+    <li><strong>Quién puede verlo:</strong> ninguna otra persona que use la app. El autor, como administrador, tiene acceso
+      técnico a los correos y a las colecciones guardadas; solo lo usa para mantener el servicio.</li>
+    <li>Google registra datos técnicos, como la dirección IP, para dar el servicio y evitar abusos
+      (<a href="https://firebase.google.com/support/privacy">privacidad de Firebase</a>).</li>
+    <li>No se comparte, vende ni usa para publicidad o para entrenar modelos.</li>
+    <li><strong>Borrarla:</strong> en Ajustes → Sincronizar → «Borrar mi cuenta» se borran el correo, la colección y las copias.
+      <a href="borrar-cuenta.html">Pasos para borrar tu cuenta</a>.</li>
+  </ul>
 
   <h2>Google Drive (opcional)</h2>
-  <p>Si eliges sincronizar, la app te pide permiso para el alcance <strong>drive.appdata</strong>. Con él solo puede leer y
+  <p>Si eliges sincronizar con Drive, la app te pide permiso para el alcance <strong>drive.appdata</strong>. Con él solo puede leer y
     escribir una carpeta oculta propia de la app dentro de <strong>tu</strong> Google Drive. No puede ver ni tocar tus otros
     archivos. Ahí guarda una copia de tu colección y de los últimos precios para que coincidan tus aparatos.</p>
   <h2>Binder público (opcional)</h2>
@@ -46,7 +63,7 @@
     nombre y avatar si los pusiste. Nunca precios, lo que pagaste ni tus fotos. Al tocar «Dejar de publicar» el archivo se borra.</p>
   <p>Para ver el binder de otra persona no hace falta iniciar sesión: la app lo lee directo de Google Drive.</p>
   <ul>
-    <li>El permiso se usa desde tu navegador, directo con Google. Los datos no pasan por ningún otro servidor.</li>
+    <li>El permiso se usa desde tu navegador, directo con Google. Lo que guardas en Drive no pasa por ningún otro servidor.</li>
     <li>No se comparten, venden ni usan para publicidad o para entrenar modelos.</li>
     <li>Puedes quitar el permiso cuando quieras en <a href="https://myaccount.google.com/permissions">myaccount.google.com/permissions</a>.
       La carpeta de la app se puede borrar desde Drive → Configuración → Administrar apps.</li>

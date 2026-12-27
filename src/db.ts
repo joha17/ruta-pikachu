@@ -4,6 +4,7 @@ import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
 import type { Collection, Photo, PriceBook } from './model/types';
 import type { PhotoMeta, SyncDoc } from './sync/merge';
 import type { Token } from './sync/drive';
+import type { Account } from './sync/firebase';
 
 export interface Settings {
   theme?: 'light' | 'dark' | 'auto';
@@ -56,7 +57,7 @@ export interface NubeCfg {
   expires?: string;
 }
 
-/** Sincronización con Google Drive. Solo de este aparato: nunca entra en un respaldo. */
+/** Sincronización con Google Drive o con una cuenta. Solo de este aparato: nunca entra en un respaldo. */
 export interface SyncState {
   on: boolean;
   /** Marca de este aparato para ids nuevos (ver keys.ts). */
@@ -66,6 +67,8 @@ export interface SyncState {
   /** Fotos que el documento tiene y este aparato aún no pudo bajar. */
   pending: Record<string, PhotoMeta>;
   token?: Token;
+  /** Cuenta con la que se sincroniza. Sin esto, se usa Google Drive. */
+  account?: Account;
   /** Última sincronización completa (ISO). */
   last?: string;
   /** Binder público: el archivo y cómo estaba la última vez que se subió (para no subirlo si no cambió). */

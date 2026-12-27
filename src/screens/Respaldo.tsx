@@ -8,7 +8,7 @@ import { isEmpty, settings, updateSettings } from '../store';
 import { go } from '../ui/router';
 import { Sincronizar } from './Sincronizar';
 import { Health } from '../ui/Health';
-import { syncOn } from '../sync/engine';
+import { syncDest, syncOn } from '../sync/engine';
 import { makeExport, type ExportKind } from '../exportFile';
 import { money } from '../model/money';
 
@@ -299,8 +299,8 @@ export function Respaldo() {
           <h2>Ajustes</h2>
           <p>
             {syncOn.value
-              ? 'Tu colección se guarda en este aparato y se sincroniza con tu Google Drive. Un respaldo sigue siendo buena idea.'
-              : 'Tu colección vive solo en este aparato. Sincroniza con Drive o haz un respaldo para no perderla.'}
+              ? `Tu colección se guarda en este aparato y se sincroniza con ${syncDest.value === 'cuenta' ? 'tu cuenta' : 'tu Google Drive'}. Un respaldo sigue siendo buena idea.`
+              : 'Tu colección vive solo en este aparato. Sincronízala o haz un respaldo para no perderla.'}
           </p>
         </div>
       </div>

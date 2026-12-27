@@ -14,3 +14,4 @@ ruta-pikachu-respaldo-*.json
 # Historial de precios: lo arma GitHub Actions en cada publicación (scripts/historial.mjs).
 public/historial/
 .cache/
+*-debug.log

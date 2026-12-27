@@ -1,11 +1,12 @@
-// Motor de sincronización: une la colección de este aparato con la copia en Google Drive.
+// Motor de sincronización: une la colección de este aparato con la copia en Google Drive o en la
+// cuenta de la persona (Firebase, ver firebase.ts). Se usa uno de los dos, nunca los dos a la vez.
 //
 // - Después de cada guardado (y de cada cambio de fotos) se ponen horas a lo que cambió, aunque
 //   no haya conexión. Luego, agrupando cambios seguidos, se sincroniza.
 // - Se sincroniza también al abrir la app, al volver a ella, al recuperar la conexión, cada
 //   pocos minutos mientras está abierta y al salir de ella (si quedó algo por subir).
 // - Si falla (Drive ocupado, conexión mala) se reintenta solo, cada vez más espaciado.
-// - La sesión de Google dura una hora. Cuando vence (o está por vencer), el siguiente toque en
+// - La sesión de la cuenta se renueva sola. La de Google Drive dura una hora. Cuando vence (o está por vencer), el siguiente toque en
 //   cualquier parte de la app la renueva sin preguntar nada (Google solo deja abrir su ventanita
 //   justo después de un toque). Si Google necesita preguntar algo, queda «Reconectar» arriba.
 // - La clave de Claude y los ajustes no viajan: cada aparato tiene los suyos.
@@ -19,6 +20,7 @@ import { setIdTag, today } from '../model/keys';
 import { afterChange, alias, collection, flush, prices, reloadPhotos, settings, sheets, update } from '../store';
 import { applySnap, mergeSnaps, parseSnap, PRICES_NAME, snapOf, snapText, type PriceSnap } from './prices';
 import { Drive, DriveError, DOC_NAME, GOOGLE_CLIENT_ID, hasScope, loadGis, PHOTO_PREFIX, SCOPE_FILE, signIn, type DriveFile, type Token } from './drive';
+import { Cloud, ConflictError, deleteAccount as deleteCloudAccount, renew, type Session } from './firebase';
 import { buildPub, pubProfile, pubSignature, PUB_NAME } from '../model/follow';
 import { firstMonth } from '../model/profile';
 import { binderPayload } from '../publish';
@@ -45,6 +47,12 @@ export const syncMsg = signal('');
 export const syncLast = signal<string>('');
 export const syncConfigured = !!GOOGLE_CLIENT_ID;
 export const syncOn = computed(() => syncStatus.value !== 'off');
+/** Correo de la cuenta con la que se sincroniza ('' = con Google Drive o apagada). */
+export const syncAccount = signal('');
+/** Dónde se guarda: con una cuenta o en Google Drive. */
+export const syncDest = signal<'cuenta' | 'drive'>('drive');
+/** Sincronizando con Google Drive (hace falta para publicar el binder). */
+export const driveOn = computed(() => syncOn.value && syncDest.value === 'drive');
 
 let state: SyncState | null = null;
 /** Todo pasa en fila, uno detrás de otro: nunca dos sincronizaciones a la vez. */
@@ -67,6 +75,9 @@ const AUTO_RENEW_GAP_MS = 2 * 60_000;
 /** Reintentos tras un error: 30 s, 1 min, 2 min, 4 min y después cada 5 min. */
 const RETRY_MS = [30_000, 60_000, 120_000, 240_000, 300_000];
 const LOGIN_MSG = 'La sesión de Google venció. Se renueva sola con tu próximo toque en la app; si no, toca «Reconectar».';
+const ACCOUNT_LOGIN_MSG = 'La sesión de tu cuenta terminó. Entra otra vez; tus cambios siguen guardados en este aparato.';
+/** Si otro aparato guardó justo antes, se combina otra vez enseguida, hasta estas veces. */
+const CONFLICT_TRIES = 3;
 
 function enqueue<T>(fn: () => Promise<T>): Promise<T> {
   const p = queue.then(fn, fn);
@@ -74,7 +85,9 @@ function enqueue<T>(fn: () => Promise<T>): Promise<T> {
   return p;
 }
 
-const tokenOk = () => !!state?.token && state.token.exp > Date.now();
+/** Se puede sincronizar ya. La cuenta renueva su sesión sola; la de Google necesita un toque. */
+const tokenOk = () => (state?.account ? !!state.account.refresh : !!state?.token && state.token.exp > Date.now());
+const loginMsg = () => (state?.account ? ACCOUNT_LOGIN_MSG : LOGIN_MSG);
 const tokenSoon = () => !state?.token || state.token.exp - Date.now() < RENEW_EARLY_MS;
 
 function setStatus(s: SyncStatus, msg = ''): void {
@@ -96,6 +109,8 @@ export async function hashBlob(b: Blob): Promise<string> {
 async function localPhotos(): Promise<{ meta: Record<string, PhotoMeta>; blobs: Map<string, Blob> }> {
   const meta: Record<string, PhotoMeta> = {};
   const blobs = new Map<string, Blob>();
+  // Con una cuenta, las fotos propias no viajan: se quedan en cada aparato.
+  if (state?.account) return { meta, blobs };
   for (const p of await store.allPhotos()) {
     if (!p.h) {
       p.h = await hashBlob(p.blob);
@@ -126,6 +141,7 @@ export async function initSync(): Promise<void> {
   if (!state?.on) return setStatus('off');
   setIdTag(state.tag);
   syncLast.value = state.last ?? '';
+  noteDest();
   pubPerm.value = hasScope(state.token, SCOPE_FILE);
   afterChange.add(onLocalChange);
   wire();
@@ -135,7 +151,8 @@ export async function initSync(): Promise<void> {
     if (stampNow(meta)) await save();
   });
   if (tokenOk()) void syncNow();
-  else setStatus('login', LOGIN_MSG);
+  else setStatus('login', loginMsg());
+  if (state.account) return;
   // El script de Google se carga ya, para que la renovación en el próximo toque sea inmediata.
   loadGis().catch(() => undefined);
 }
@@ -173,7 +190,7 @@ function onLocalChange(): void {
     const { meta } = await localPhotos();
     if (!stampNow(meta)) return;
     await save();
-    if (syncStatus.value !== 'syncing') setStatus(tokenOk() ? 'pending' : 'login', tokenOk() ? '' : LOGIN_MSG);
+    if (syncStatus.value !== 'syncing') setStatus(tokenOk() ? 'pending' : 'login', tokenOk() ? '' : loginMsg());
     clearTimeout(debounce);
     debounce = setTimeout(() => {
       if (tokenOk()) void syncNow();
@@ -188,7 +205,7 @@ function onLocalChange(): void {
  * sincroniza. Los botones de Drive (marcados con data-sync-tap) piden la sesión por su cuenta.
  */
 function onTap(e: Event): void {
-  if (!state?.on || renewing || !navigator.onLine || !tokenSoon()) return;
+  if (!state?.on || state.account || renewing || !navigator.onLine || !tokenSoon()) return;
   const t = e.target as Element | null;
   if (typeof t?.closest === 'function' && t.closest('[data-sync-tap]')) return;
   if (Date.now() - lastAutoRenew < AUTO_RENEW_GAP_MS) return;
@@ -207,7 +224,7 @@ async function renewSilently(): Promise<void> {
     void syncNow();
   } catch {
     // Google quiere preguntar algo (otra cuenta, permiso quitado…): queda «Reconectar» arriba.
-    if (state?.on && !tokenOk()) setStatus('login', LOGIN_MSG);
+    if (state?.on && !tokenOk()) setStatus('login', loginMsg());
   } finally {
     renewing = false;
   }
@@ -215,26 +232,63 @@ async function renewSilently(): Promise<void> {
 
 // ---- Botones ----
 
+function noteDest(): void {
+  syncAccount.value = state?.account?.email ?? '';
+  syncDest.value = state?.account ? 'cuenta' : 'drive';
+}
+
+async function freshState(account?: Session['account']): Promise<SyncState> {
+  await flush();
+  const photos = account ? {} : (await localPhotos()).meta;
+  return {
+    on: true,
+    tag: Math.random().toString(36).slice(2, 5).padEnd(3, '0'),
+    doc: baseline(explode(collection.value, photos), seqsOf(collection.value)),
+    pending: {},
+    ...(account ? { account } : {}),
+  };
+}
+
+async function start(): Promise<void> {
+  state!.on = true;
+  setIdTag(state!.tag);
+  noteDest();
+  await save();
+  afterChange.add(onLocalChange);
+  wire();
+}
+
+/** Empieza a sincronizar con una cuenta (sesión recién iniciada). Si había Drive, se desconecta. */
+export async function connectAccount(s: Session): Promise<void> {
+  if (state && state.account?.uid !== s.account.uid) await disconnect();
+  await queue;
+  state ??= await freshState(s.account);
+  state.account = s.account;
+  state.token = s.token;
+  await start();
+  await syncNow();
+}
+
+/** Borra la cuenta y todo lo que guardó en la nube. Lo de este aparato se queda. */
+export async function deleteAccount(s: Session): Promise<void> {
+  if (!state?.account) throw new Error('No hay una cuenta abierta en este aparato.');
+  if (s.account.uid !== state.account.uid) throw new Error('Esa es otra cuenta. Entra con la misma que quieres borrar.');
+  await enqueue(async () => {
+    clearTimeout(debounce);
+    clearTimeout(retry);
+    await deleteCloudAccount(s);
+    state!.on = false; // que ninguna sincronización en fila vuelva a subir nada
+  });
+  await disconnect();
+}
+
 /** «Conectar con Google Drive». Llamar desde un toque. */
 export async function connect(): Promise<void> {
   try {
     const token = await signIn(!state);
-    if (!state) {
-      await flush();
-      const { meta } = await localPhotos();
-      state = {
-        on: true,
-        tag: Math.random().toString(36).slice(2, 5).padEnd(3, '0'),
-        doc: baseline(explode(collection.value, meta), seqsOf(collection.value)),
-        pending: {},
-      };
-    }
-    state.on = true;
+    state ??= await freshState();
     state.token = token;
-    setIdTag(state.tag);
-    await save();
-    afterChange.add(onLocalChange);
-    wire();
+    await start();
     await syncNow();
   } catch (e) {
     if (!state?.on) setStatus('off', msgOf(e));
@@ -246,6 +300,7 @@ export async function connect(): Promise<void> {
 /** «Sincronizar ahora». Si la sesión de Google caducó, la renueva (llamar desde un toque). */
 export async function syncNowFromTap(): Promise<void> {
   if (!state?.on) return connect();
+  if (state.account && !tokenOk()) return setStatus('login', loginMsg());
   if (!tokenOk()) {
     try {
       state.token = await signIn(false);
@@ -269,6 +324,8 @@ export async function disconnect(): Promise<void> {
   await store.clearSync();
   setIdTag('');
   syncLast.value = '';
+  noteDest();
+  driveCopies.value = [];
   setStatus('off');
 }
 
@@ -291,7 +348,7 @@ function msgOf(e: unknown): string {
 export function syncNow(): Promise<void> {
   clearTimeout(debounce);
   clearTimeout(retry);
-  return enqueue(runSync);
+  return enqueue(() => runSync());
 }
 
 /** Tras un error que no es de sesión: se vuelve a intentar solo, cada vez más espaciado. */
@@ -304,7 +361,22 @@ function scheduleRetry(): void {
   }, ms);
 }
 
-async function readDocs(drive: Drive, files: DriveFile[]): Promise<{ remote: SyncDoc | null; docFiles: DriveFile[] }> {
+/** Lo que hace falta para guardar: Drive y Cloud lo cumplen igual. */
+type Files = Pick<Drive, 'list' | 'read' | 'create' | 'write' | 'remove'>;
+
+/** Abre el lugar donde se guarda, con la sesión al día. */
+async function open(fresh = false): Promise<Files> {
+  if (!state!.account) return new Drive(state!.token!.access);
+  if (fresh || !state!.token || state!.token.exp <= Date.now()) {
+    const s = await renew(state!.account);
+    state!.account = s.account;
+    state!.token = s.token;
+    await save();
+  }
+  return new Cloud(state!.account.uid, state!.token!.access);
+}
+
+async function readDocs(drive: Files, files: DriveFile[]): Promise<{ remote: SyncDoc | null; docFiles: DriveFile[] }> {
   // Si dos aparatos crearon el documento a la vez puede haber dos: se juntan y queda uno.
   const docFiles = files.filter((f) => f.name === DOC_NAME).sort((a, b) => (a.createdTime ?? '').localeCompare(b.createdTime ?? ''));
   let remote: SyncDoc | null = null;
@@ -315,16 +387,19 @@ async function readDocs(drive: Drive, files: DriveFile[]): Promise<{ remote: Syn
   return { remote, docFiles };
 }
 
-async function runSync(): Promise<void> {
+async function runSync(attempt = 1): Promise<void> {
   if (!state?.on) return;
-  if (!tokenOk()) return setStatus('login', LOGIN_MSG);
+  if (!tokenOk()) return setStatus('login', loginMsg());
   if (!navigator.onLine) return setStatus('offline');
   setStatus('syncing');
   try {
     await flush();
-    const drive = new Drive(state.token!.access);
+    let drive = await open();
     const files = await drive.list();
     const { remote, docFiles } = await readDocs(drive, files);
+    // Ya había algo en la cuenta y ahora no está: quizá se borró la cuenta desde otro aparato. Se
+    // confirma que la cuenta existe antes de volver a subir nada (si no existe, `renew` falla).
+    if (state.account && state.last && !docFiles.length) drive = await open(true);
     const driveFotos = new Map<string, DriveFile>();
     for (const f of files) if (f.name.startsWith(PHOTO_PREFIX)) driveFotos.set(f.name.slice(PHOTO_PREFIX.length), f);
 
@@ -384,7 +459,7 @@ async function runSync(): Promise<void> {
 
     await syncPrices(drive, files);
     await dailyCopy(drive, files);
-    await publishStep(drive);
+    if (drive instanceof Drive) await publishStep(drive);
 
     state.last = new Date().toISOString();
     syncLast.value = state.last;
@@ -393,10 +468,17 @@ async function runSync(): Promise<void> {
     setStatus('ok', Object.keys(pending).length ? `Faltan ${Object.keys(pending).length} fotos que otro aparato aún no subió.` : '');
   } catch (e) {
     await save().catch(() => undefined);
+    if (e instanceof ConflictError && attempt < CONFLICT_TRIES) return runSync(attempt + 1);
     if (e instanceof DriveError && e.auth) {
+      // Un 401 con la sesión de la cuenta guardada: se renueva una vez antes de pedir entrar.
+      if (state?.account && state.token && attempt < CONFLICT_TRIES) {
+        state.token = undefined;
+        return runSync(attempt + 1);
+      }
       if (state) state.token = undefined;
+      if (state?.account) state.account.refresh = '';
       await save().catch(() => undefined);
-      setStatus('login', LOGIN_MSG);
+      setStatus('login', loginMsg());
     } else {
       if (e instanceof DriveError && e.offline) setStatus('offline');
       else setStatus('error', msgOf(e));
@@ -411,7 +493,7 @@ async function runSync(): Promise<void> {
  * Junta los últimos precios de este aparato con los de Drive, para que los totales den igual en
  * todos. Si falla, no detiene la sincronización (se intenta la próxima vez).
  */
-async function syncPrices(drive: Drive, files: DriveFile[]): Promise<void> {
+async function syncPrices(drive: Files, files: DriveFile[]): Promise<void> {
   try {
     const mine = files.filter((f) => f.name === PRICES_NAME);
     let remote: PriceSnap = {};
@@ -487,7 +569,7 @@ async function publishStep(drive: Drive): Promise<void> {
 
 /** Pide (desde un toque) una sesión de Google con permiso para el binder público. */
 async function fileToken(): Promise<Token> {
-  if (!state?.on) throw new Error('Primero conecta Google Drive en Ajustes ⚙️: tu binder público se guarda en tu Drive.');
+  if (!state?.on || state.account) throw new Error('Primero conecta Google Drive en Ajustes ⚙️: tu binder público se guarda en tu Drive.');
   if (tokenOk() && hasScope(state.token, SCOPE_FILE)) return state.token!;
   const token = await signIn(false, false, [SCOPE_FILE]);
   state.token = token;
@@ -521,7 +603,8 @@ export async function startPublishing(): Promise<string> {
 
 /** «Dejar de publicar» (llamar desde un toque): borra el archivo público de Drive. */
 export async function stopPublishing(): Promise<void> {
-  const token = await fileToken();
+  // Con una cuenta, el binder que se publicó antes sigue en Drive: permiso solo para borrarlo.
+  const token = state?.account ? await signIn(false, false, [SCOPE_FILE]) : await fileToken();
   await enqueue(async () => {
     const drive = new Drive(token.access);
     const ids = new Set((await drive.findMine(PUB_NAME)).map((f) => f.id));
@@ -553,7 +636,7 @@ function noteCopies(files: DriveFile[]): void {
  * Después de sincronizar: si hoy no hay copia, guarda una con la colección ya combinada y borra
  * las que pasen de 7. Si falla, no detiene la sincronización (se intenta la próxima vez).
  */
-async function dailyCopy(drive: Drive, files: DriveFile[]): Promise<void> {
+async function dailyCopy(drive: Files, files: DriveFile[]): Promise<void> {
   const copies = files.filter((f) => f.name.startsWith(COPY_PREFIX));
   noteCopies(copies);
   try {
@@ -578,7 +661,7 @@ async function dailyCopy(drive: Drive, files: DriveFile[]): Promise<void> {
 export async function refreshCopies(): Promise<void> {
   if (!state?.on || !tokenOk() || !navigator.onLine) return;
   try {
-    const files = await new Drive(state.token!.access).list();
+    const files = await (await open()).list();
     noteCopies(files.filter((f) => f.name.startsWith(COPY_PREFIX)));
   } catch {
     /* se queda la lista que había */
@@ -587,8 +670,8 @@ export async function refreshCopies(): Promise<void> {
 
 /** Baja una copia de Drive para ver qué tiene antes de restaurarla. */
 export async function readCopy(id: string): Promise<DailyCopy> {
-  if (!state?.on || !tokenOk()) throw new Error('Toca «Reconectar» arriba para volver a entrar a Google Drive.');
-  const text = await (await new Drive(state.token!.access).read(id)).text();
+  if (!state?.on || !tokenOk()) throw new Error(state?.account ? 'Entra otra vez a tu cuenta para ver las copias.' : 'Toca «Reconectar» arriba para volver a entrar a Google Drive.');
+  const text = await (await (await open()).read(id)).text();
   return parseCopy(text);
 }
 

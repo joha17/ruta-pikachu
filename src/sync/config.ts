@@ -8,3 +8,8 @@ export const CLIENT_ID_IN_CODE = '232316067089-ftos0df51gvp9a3ajqce81tfqpd2ludr.
 // que quien mira inicie sesión. También es pública por diseño: en Google Cloud queda limitada a
 // la Google Drive API y a https://joha17.github.io/* (README, «Seguir el binder de otra persona»).
 export const DRIVE_API_KEY_IN_CODE = 'AIzaSyD1hADJffzxKv2KCw1eOQmuYal-Bcc7IL0';
+
+// Cuentas (Firebase): quien no quiere usar Drive entra con correo y clave o con Google.
+// Son los datos públicos de «firebaseConfig», no son secretos: lo que protege la colección de cada
+// quien son las reglas de Firestore (firestore.rules). Vacíos = las cuentas no se muestran.
+export const FIREBASE_IN_CODE = { apiKey: '', projectId: '' };
