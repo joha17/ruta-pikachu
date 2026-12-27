@@ -625,3 +625,5 @@ dialog.zoom .close{position:fixed;top:12px;right:12px;z-index:1}
 .acc input{font:inherit;font-weight:400;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);width:100%;box-sizing:border-box}
 .acc input:focus-visible{outline:3px solid var(--yellow);outline-offset:1px}
 .sync .row{display:flex;flex-wrap:wrap;gap:8px}
+.sync-ask{display:grid;gap:10px;padding:14px;border:1px solid var(--line);border-radius:12px}
+.sync-ask p{margin:0;font-size:14px}
