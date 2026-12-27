@@ -8,12 +8,24 @@ import { alias, collection, openKey, sheets } from '../store';
 
 /** Clave canónica de la carta recién conseguida ('' = ninguna). */
 export const justGot = signal('');
-const completed = signal('');
+/** Hojas que se acaban de completar, para el aviso ('' = ninguna). */
+export const completed = signal('');
 let glow: ReturnType<typeof setTimeout> | undefined;
 
+/**
+ * Cartas recién agregadas a una hoja (clave → cuándo). Agregarla y marcarla enseguida es agregar una
+ * carta que ya tenía, no completar la hoja: sin confeti. Pasada una hora cuenta como cualquier faltante.
+ */
+const added = new Map<string, number>();
+const NEW_MS = 3600_000;
+export function noteAdded(key: string, now = Date.now()): void {
+  added.set(key, now);
+}
+
 /** Llamar justo después de marcar como conseguida una carta de una hoja. */
-export function celebrate(key: string): void {
+export function celebrate(key: string, now = Date.now()): void {
   justGot.value = alias.value[key] ?? key;
+  if (now - (added.get(key) ?? -Infinity) < NEW_MS) return;
   const done = sheetsCompletedBy(sheets.value, collection.value, key);
   if (done.length) completed.value = done.map((s) => `«${s.name}»`).join(' y ');
 }

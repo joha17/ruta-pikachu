@@ -1,5 +1,6 @@
 // Formularios: carta en la Caja, hoja propia (crear, editar, borrar) y carta de hoja propia.
 
+import { noteAdded } from './Celebrar';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { act, actAll, hasPhoto, ops, say } from '../actions';
 import { FIXED_SHEETS } from '../data';
@@ -529,7 +530,10 @@ export function Forms() {
                 if (key && own) cc.owned[key] = true;
               });
               formView.value = null;
-              if (key) openKey.value = key;
+              if (key) {
+                noteAdded(key);
+                openKey.value = key;
+              }
               return key ?? '';
             };
             // Agregarla como conseguida, directo (lo pagado se anota después en «Editar datos»).
