@@ -33,6 +33,11 @@ describe('Google en la app Android', () => {
     expect(await signIn(false, true).catch((e: unknown) => e)).toMatchObject({ auth: true });
   });
 
+  it('explica si la app no está registrada en Google', async () => {
+    reply = () => fail('UNREGISTERED');
+    await expect(signIn(true)).rejects.toThrow(/huella SHA-1/);
+  });
+
   it('avisa si falta un permiso', async () => {
     reply = async () => ({ access: 'tok', expiresIn: 3600, scopes: [SCOPE] });
     await expect(signIn(false, false, [SCOPE_FILE])).rejects.toThrow(/Falta marcar/);

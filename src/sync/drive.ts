@@ -148,6 +148,8 @@ async function signInNative(silent: boolean, extra: string[]): Promise<Token> {
     const { code, message } = e as { code?: string; message?: string };
     if (code === 'OFFLINE') throw new DriveError('Sin conexión con Google.', false, true);
     if (code === 'CANCELED') throw new DriveError('Cerraste la ventana de Google antes de terminar.', true);
+    if (code === 'UNREGISTERED')
+      throw new DriveError('Google todavía no reconoce esta app: falta el cliente de Android en Google Cloud, o no coinciden el paquete o la huella SHA-1.', true);
     if (code === 'CONSENT') throw new DriveError('Google necesita que confirmes el permiso.', true);
     throw new DriveError(`Google no dio permiso a la app Android${message ? ` (${message})` : ''}.`, true);
   }

@@ -167,6 +167,8 @@ public class GoogleAuthPlugin extends Plugin {
         int code = e instanceof ApiException ? ((ApiException) e).getStatusCode() : CommonStatusCodes.ERROR;
         if (code == CommonStatusCodes.CANCELED) call.reject("canceled", "CANCELED", e);
         else if (code == CommonStatusCodes.NETWORK_ERROR) call.reject("offline", "OFFLINE", e);
-        else call.reject(CommonStatusCodes.getStatusCodeString(code) + " " + code, "GOOGLE", e);
+        // Play Services da un «8 INTERNAL_ERROR» genérico; la causa real viene solo en el texto.
+        else if (String.valueOf(e.getMessage()).contains("UNREGISTERED_ON_API_CONSOLE")) call.reject("unregistered", "UNREGISTERED", e);
+        else call.reject(CommonStatusCodes.getStatusCodeString(code) + " · " + e.getMessage(), "GOOGLE", e);
     }
 }
