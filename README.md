@@ -45,6 +45,9 @@ Cada aparato usa una cuenta **o** Drive, nunca los dos.
 - Firestore: `users/{uid}/files/{coleccion.json | precios.json | copia-AAAA-MM-DD.json}`, comprimidos con gzip (tope 1 MB cada
   uno). Cada escritura exige que nadie haya guardado desde la lectura; si no, se combina otra vez.
 - Las fotos propias no se suben (el plan gratis no da para eso).
+- **Salir** (o desconectar Drive) deja el aparato en blanco: primero sube lo último, avisa de lo que solo está ahí (cambios sin
+  subir, fotos propias, claves) y ofrece un respaldo. Se apaga la sincronización antes de vaciar, así nunca se suben borrados.
+- **Pasar a una cuenta / a Google Drive** cambia de lugar sin vaciar nada y conserva las horas de cada cambio.
 - `firestore.rules` es lo que protege los datos: hay que publicarlas en Firebase → Firestore Database → Reglas. Si cambian aquí,
   se publican otra vez a mano.
 - `npm run test:firebase` corre las pruebas de cuentas contra el emulador oficial, con esas reglas (necesita Java 21+).

@@ -10,7 +10,7 @@ const MIN_PASSWORD = 8;
 const msgOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /** `again`: la sesión de una cuenta ya abierta terminó y hay que volver a entrar. */
-export function Entrar({ again = false }: { again?: boolean }) {
+export function Entrar({ again = false, onDone }: { again?: boolean; onDone?: () => void }) {
   const [mode, setMode] = useState<'entrar' | 'crear' | 'clave'>('entrar');
   const [email, setEmail] = useState(again ? syncAccount.value : '');
   const [password, setPassword] = useState('');
@@ -39,6 +39,7 @@ export function Entrar({ again = false }: { again?: boolean }) {
     await connectAccount(s);
     // Si la base de datos falló, el panel ya lo explica: no decir que quedó guardado.
     if (syncStatus.value === 'ok') say(done);
+    onDone?.();
   }
 
   function submit(e: Event) {

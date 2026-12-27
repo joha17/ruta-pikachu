@@ -5,11 +5,11 @@ import { say } from '../actions';
 import { accountsReady } from '../sync/firebase';
 import { go } from '../ui/router';
 import { BorrarCuenta, Entrar } from './Cuenta';
+import { Salir } from './Salir';
 import { copySummary, type DailyCopy } from '../model/copies';
 import { fmtDate } from '../model/money';
 import {
   connect,
-  disconnect,
   driveCopies,
   readCopy,
   refreshCopies,
@@ -211,6 +211,7 @@ function ConectarDrive({ busy, run }: { busy: boolean; run: (fn: () => Promise<v
 
 export function Sincronizar() {
   const [busy, setBusy] = useState(false);
+  const [ask, setAsk] = useState<'' | 'salir' | 'pasar'>('');
   const [how, setHow] = useState<'cuenta' | 'drive'>(accountsReady ? 'cuenta' : 'drive');
   const s = syncStatus.value;
   const account = syncDest.value === 'cuenta';
@@ -225,14 +226,6 @@ export function Sincronizar() {
     } finally {
       setBusy(false);
     }
-  }
-
-  async function off() {
-    const q = account
-      ? '¿Salir de tu cuenta en este aparato? Tu colección se queda aquí y en la cuenta; solo dejan de juntarse.'
-      : '¿Dejar de sincronizar este aparato? Tu colección se queda aquí y en Drive; solo dejan de juntarse.';
-    if (!confirm(q)) return;
-    await run(disconnect, account ? 'Saliste de tu cuenta en este aparato.' : 'Sincronización apagada en este aparato.');
   }
 
   return (
@@ -289,10 +282,45 @@ export function Sincronizar() {
                 {s === 'syncing' ? 'Sincronizando…' : s === 'login' ? 'Reconectar con Google' : 'Sincronizar ahora'}
               </button>
             )}
-            <button class="btn quiet" disabled={busy} onClick={() => void off()}>
+            <button class="btn quiet" disabled={busy} data-sync-tap aria-expanded={ask === 'salir'} onClick={() => setAsk(ask === 'salir' ? '' : 'salir')}>
               {account ? 'Salir de la cuenta' : 'Desconectar'}
             </button>
+            {(account ? syncConfigured : accountsReady) && (
+              <button class="btn quiet" disabled={busy} data-sync-tap aria-expanded={ask === 'pasar'} onClick={() => setAsk(ask === 'pasar' ? '' : 'pasar')}>
+                {account ? 'Pasar a Google Drive' : 'Pasar a una cuenta'}
+              </button>
+            )}
           </div>
+          {ask === 'salir' && <Salir onCancel={() => setAsk('')} />}
+          {ask === 'pasar' && (
+            <div class="sync-ask">
+              <p>
+                {account
+                  ? 'Tus cartas, hojas y precios pasan a tu Google Drive y este aparato deja de usar la cuenta. Lo guardado en la cuenta no se borra.'
+                  : 'Tus cartas, hojas y precios pasan a la cuenta y este aparato deja de usar Drive. Lo guardado en Drive no se borra. Tu binder público deja de ponerse al día.'}{' '}
+                Hazlo en cada uno de tus aparatos.
+              </p>
+              {account ? (
+                <div class="row">
+                  <button
+                    class="btn primary"
+                    data-sync-tap
+                    disabled={busy}
+                    onClick={() =>
+                      void run(async () => {
+                        await connect();
+                        setAsk('');
+                      })
+                    }
+                  >
+                    {busy ? 'Pasando…' : 'Pasar a Google Drive'}
+                  </button>
+                </div>
+              ) : (
+                <Entrar onDone={() => setAsk('')} />
+              )}
+            </div>
+          )}
           <p class="hint">
             {account && 'Tus fotos propias se quedan en este aparato: haz un respaldo para no perderlas. '}
             La clave de Claude y el tema no se sincronizan: cada aparato tiene los suyos. Los precios sí: por carta se queda el más reciente.

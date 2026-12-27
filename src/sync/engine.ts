@@ -17,7 +17,7 @@ import * as store from '../db';
 import type { SyncState } from '../db';
 import { buildCopy, copyDay, copyName, COPY_PREFIX, parseCopy, planCopies, type DailyCopy } from '../model/copies';
 import { setIdTag, today } from '../model/keys';
-import { afterChange, alias, collection, flush, prices, reloadPhotos, settings, sheets, update } from '../store';
+import { afterChange, alias, clearMemory, collection, flush, prices, reloadPhotos, settings, sheets, update } from '../store';
 import { applySnap, mergeSnaps, parseSnap, PRICES_NAME, snapOf, snapText, type PriceSnap } from './prices';
 import { Drive, DriveError, DOC_NAME, GOOGLE_CLIENT_ID, hasScope, loadGis, PHOTO_PREFIX, SCOPE_FILE, signIn, type DriveFile, type Token } from './drive';
 import { Cloud, ConflictError, deleteAccount as deleteCloudAccount, renew, type Session } from './firebase';
@@ -237,6 +237,24 @@ function noteDest(): void {
   syncDest.value = state?.account ? 'cuenta' : 'drive';
 }
 
+/**
+ * Cambia de Drive a una cuenta, o al revés, con lo que hay en el aparato. Se llevan las horas de cada
+ * cambio: si en el otro lado había una copia vieja, gana lo más reciente y lo borrado no vuelve.
+ */
+async function switchTo(account?: Session['account']): Promise<void> {
+  if (tokenOk()) await syncNow(); // lo último de los otros aparatos
+  await flush();
+  await enqueue(async () => {
+    stampNow((await localPhotos()).meta);
+    // Las fotos se anotan de nuevo en Drive; en una cuenta no viajan.
+    const atoms = Object.fromEntries(Object.entries(state!.doc.atoms).filter(([k]) => !k.startsWith('photo:')));
+    stopSync();
+    state = { on: true, tag: state!.tag, doc: { ...state!.doc, atoms }, pending: {}, ...(account ? { account } : {}) };
+    syncLast.value = '';
+    driveCopies.value = [];
+  });
+}
+
 async function freshState(account?: Session['account']): Promise<SyncState> {
   await flush();
   const photos = account ? {} : (await localPhotos()).meta;
@@ -258,9 +276,11 @@ async function start(): Promise<void> {
   wire();
 }
 
-/** Empieza a sincronizar con una cuenta (sesión recién iniciada). Si había Drive, se desconecta. */
+/** Empieza a sincronizar con una cuenta (sesión recién iniciada). Si había Drive, se pasa a la cuenta. */
 export async function connectAccount(s: Session): Promise<void> {
-  if (state && state.account?.uid !== s.account.uid) await disconnect();
+  // Entrar con otra cuenta mezclaría las cartas de las dos personas.
+  if (state?.account && state.account.uid !== s.account.uid) throw new Error(`Aquí está abierta la cuenta ${state.account.email}. Para usar otra, primero sal de esa.`);
+  if (state && !state.account) await switchTo(s.account);
   await queue;
   state ??= await freshState(s.account);
   state.account = s.account;
@@ -285,7 +305,8 @@ export async function deleteAccount(s: Session): Promise<void> {
 /** «Conectar con Google Drive». Llamar desde un toque. */
 export async function connect(): Promise<void> {
   try {
-    const token = await signIn(!state);
+    const token = await signIn(!state || !!state.account);
+    if (state?.account) await switchTo();
     state ??= await freshState();
     state.token = token;
     await start();
@@ -314,7 +335,33 @@ export async function syncNowFromTap(): Promise<void> {
 }
 
 /**
- * «Desconectar»: deja de sincronizar en este aparato. Lo de Drive y lo de aquí se quedan.
+ * «Salir» o «Desconectar»: deja el aparato en blanco. Lo de la cuenta o de Drive no se toca, así que
+ * primero se apaga la sincronización: un aparato vacío nunca debe subir que se borró todo.
+ * Lo que no se haya subido se pierde: quien llama avisa antes. Después hay que recargar la página.
+ */
+export async function leave(): Promise<void> {
+  stopSync();
+  await flush();
+  await queue;
+  state = null;
+  clearMemory();
+  await store.wipe();
+  tabs?.postMessage('salir');
+}
+
+/** Otra pestaña de la app salió: esta tiene que olvidar lo que tenía, o lo volvería a guardar. */
+const tabs = typeof location !== 'undefined' && typeof BroadcastChannel === 'function' ? new BroadcastChannel('ruta-pikachu') : null;
+if (tabs)
+  tabs.onmessage = (e) => {
+    if (e.data !== 'salir') return;
+    stopSync();
+    state = null;
+    clearMemory();
+    location.reload();
+  };
+
+/**
+ * Deja de sincronizar en este aparato sin borrar nada de él (al borrar la cuenta).
  * No se revoca el permiso en Google: eso desconectaría también a los demás aparatos.
  */
 export async function disconnect(): Promise<void> {

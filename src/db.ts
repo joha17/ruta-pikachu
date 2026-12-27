@@ -211,3 +211,17 @@ export async function replaceAll(c: Collection, p: PriceBook, photos: Photo[]): 
   for (const ph of photos) await tx.objectStore('photos').put(ph);
   await tx.done;
 }
+
+/**
+ * Deja el aparato en blanco (todo o nada): cartas, precios, fotos, sesión, claves y respuestas de
+ * Claude. Queda solo el tema. La caché de TCGdex son datos públicos y se conserva.
+ */
+export async function wipe(): Promise<void> {
+  const tx = (await db()).transaction(['kv', 'photos'], 'readwrite');
+  const kv = tx.objectStore('kv');
+  const theme = ((await kv.get('settings')) as Settings | undefined)?.theme;
+  await kv.clear();
+  if (theme) await kv.put({ theme }, 'settings');
+  await tx.objectStore('photos').clear();
+  await tx.done;
+}

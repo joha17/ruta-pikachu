@@ -207,6 +207,75 @@ describe('cuentas', () => {
     expect(await cloud.all().catch(() => [])).toEqual([]);
   });
 
+  it('salir deja el aparato en blanco, la cuenta queda intacta y al volver a entrar regresa todo', async () => {
+    const email = mail('fito');
+    const cel = await device();
+    await cel.own('p:7');
+    await cel.edit((c) => void cel.actions.ops.addBox(c, { n: 'Pikachu', num: '173/165' }));
+    await cel.actions.savePhoto('p:7', new Blob(['foto'], { type: 'image/jpeg' }), 'scan');
+    await cel.store.updateSettings({ theme: 'dark', started: true });
+    await cel.eng.connectAccount(await cel.fb.signUp(email, 'clave-larga'));
+    const pc = await device();
+    await pc.eng.connectAccount(await pc.fb.signInEmail(email, 'clave-larga'));
+
+    // PC sale. `device()` cambió la base de datos global: la de PC es la última.
+    await pc.eng.leave();
+    expect(pc.store.isEmpty.value).toBe(true);
+    await pc.store.boot();
+    await pc.eng.initSync();
+    expect(pc.eng.syncStatus.value).toBe('off');
+    expect(pc.owned()).toEqual([]);
+
+    // El celular no pierde nada, y PC lo recupera al entrar.
+    await cel.eng.syncNow();
+    expect(cel.owned()).toEqual(['p:7']);
+    await pc.eng.connectAccount(await pc.fb.signInEmail(email, 'clave-larga'));
+    expect(pc.owned()).toEqual(['p:7']);
+    expect(pc.store.collection.value.box).toHaveLength(1);
+
+    await cel.eng.leave();
+    expect(await cel.db.loadCollection()).toBeUndefined();
+    expect(await cel.db.loadSync()).toBeUndefined();
+    expect(await cel.db.photoKeys()).toEqual([]);
+    expect(await cel.db.loadSettings()).toEqual({ theme: 'dark' });
+  });
+
+  it('con una cuenta abierta no deja entrar con otra (mezclaría las cartas)', async () => {
+    const a = await device();
+    await a.eng.connectAccount(await a.fb.signUp(mail('gabi'), 'clave-larga'));
+    const other = await a.fb.signUp(mail('hugo'), 'clave-larga');
+    await expect(a.eng.connectAccount(other)).rejects.toThrow(/primero sal/);
+  });
+
+  it('pasar de Drive a una cuenta con una copia vieja: gana lo más reciente y lo borrado no vuelve', async () => {
+    const email = mail('ines');
+    const viejo = await device();
+    await viejo.eng.connectAccount(await viejo.fb.signUp(email, 'clave-larga'));
+    await viejo.own('p:1');
+    await viejo.own('p:2');
+    await viejo.eng.syncNow();
+
+    // Otro aparato usa Drive (sesión vencida) y ahí se quitó p:1 después.
+    const d = await device();
+    await d.own('p:1');
+    await d.actions.savePhoto('p:3', new Blob(['foto'], { type: 'image/jpeg' }), 'scan');
+    const merge = await import('../src/sync/merge');
+    const col = d.store.collection.value;
+    await d.db.saveSync({ on: true, tag: 'drv', doc: merge.baseline(merge.explode(col), merge.seqsOf(col)), pending: {} });
+    await d.eng.initSync();
+    expect(d.eng.syncDest.value).toBe('drive');
+    await d.own('p:1');
+    await d.own('p:3');
+
+    await d.eng.connectAccount(await d.fb.signInEmail(email, 'clave-larga'));
+    expect(d.eng.syncDest.value).toBe('cuenta');
+    expect(d.eng.syncStatus.value).toBe('ok');
+    expect(d.owned()).toEqual(['p:2', 'p:3']);
+    expect(await d.db.photoKeys()).toEqual(['p:3']);
+    await viejo.eng.syncNow();
+    expect(viejo.owned()).toEqual(['p:2', 'p:3']);
+  });
+
   it('errores de siempre, en español', async () => {
     const email = mail('dani');
     const a = await device();
