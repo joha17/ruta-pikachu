@@ -88,6 +88,14 @@ export async function flush(): Promise<void> {
   }
 }
 
+/** Vacía lo que hay en memoria sin guardarlo (el aparato quedó en blanco y se va a recargar). */
+export function clearMemory(): void {
+  clearTimeout(timer);
+  collection.value = emptyCollection();
+  prices.value = emptyPrices();
+  saveState.value = 'ok'; // que `pagehide` no vuelva a guardar nada
+}
+
 export async function updateSettings(patch: Partial<store.Settings>): Promise<void> {
   settings.value = { ...settings.value, ...patch };
   await store.saveSettings(settings.value);
