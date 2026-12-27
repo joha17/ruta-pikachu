@@ -1,5 +1,7 @@
 /* Estilos portados del Artifact «Ruta Pikachu 30C» (misma paleta, tipografía y componentes). */
 /* Layout: a header with the 30-cell progress strip, then the Pikachu binder (9-pocket pages, card-ratio pockets), the Team Rocket page, then goal lists. A card sheet opens over the page. */
+/* Sin pellizco ni doble toque para acercar la pantalla: se siente como app, no como página. Las cartas se ven en grande tocándolas. */
+html{touch-action:pan-x pan-y}
 :root{
   --bg:#EDEFF3; --surface:#FFFFFF; --ink:#16181D; --muted:#5D6370; --line:#D5D9E0;
   --binder:#1F2128; --pocket:#2A2D35; --pocket-line:#454a56; --pocket-muted:#9AA1AE;
