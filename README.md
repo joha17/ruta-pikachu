@@ -41,6 +41,8 @@ npm run preview    # servir el build (prueba de PWA y sin conexión)
 Se entra con correo y clave o con Google (Ajustes → «Sincronizar tus aparatos»). Cada aparato usa una cuenta **o** (quien ya
 lo tenía) Drive, nunca los dos.
 
+- Un aparato en blanco abre en la pantalla de entrada (`src/screens/Bienvenida.tsx`), con «Usar sin cuenta» como segunda opción. No sale
+  si ya hay cartas, cuenta o Drive, ni al abrir un enlace compartido.
 - `src/sync/firebase.ts` habla con Firebase por REST (sin SDK). `src/sync/engine.ts` y `merge.ts` son los mismos de Drive.
 - Firestore: `users/{uid}/files/{coleccion.json | precios.json | copia-AAAA-MM-DD.json}`, comprimidos con gzip (tope 1 MB cada
   uno). Cada escritura exige que nadie haya guardado desde la lectura; si no, se combina otra vez.

@@ -16,7 +16,7 @@ import { alias, binderOpen, collection, formView, isEmpty, openKey, prices, sett
 import { Pocket } from '../ui/Pocket';
 import { PriceStatus } from '../ui/PriceStatus';
 import { go } from '../ui/router';
-import { syncStatus } from '../sync/engine';
+import { syncLast, syncMsg, syncNowFromTap, syncOn, syncStatus } from '../sync/engine';
 import { accountsReady } from '../sync/firebase';
 import { currentSheet, showSheet } from '../ui/sheetView';
 import { sharing } from '../ui/Share';
@@ -637,28 +637,50 @@ function StartFresh() {
   );
 }
 
+/** Primera vez que se abre la cuenta en este aparato. */
+function Trayendo() {
+  const s = syncStatus.value;
+  const wait = s === 'syncing' || s === 'pending' || s === 'ok';
+  return (
+    <section class="panel empty-start">
+      <h1>Tu colección</h1>
+      {wait ? (
+        <p role="status">Trayendo tu colección…</p>
+      ) : (
+        <>
+          <p role="status">Todavía no se pudo traer tu colección. {s === 'offline' ? 'No hay conexión.' : syncMsg.value}</p>
+          <div class="row">
+            <button class="btn primary" data-sync-tap onClick={() => (s === 'login' ? go('respaldo') : void syncNowFromTap())}>
+              {s === 'login' ? 'Volver a entrar' : 'Probar otra vez'}
+            </button>
+          </div>
+        </>
+      )}
+    </section>
+  );
+}
+
 export function Coleccion() {
   // Al salir de la pantalla se termina la selección.
   useEffect(() => stopSelect, []);
+  // Cuenta recién abierta aquí: hasta no traer lo que tiene, no se ofrece empezar de cero.
+  if (isEmpty.value && syncOn.value && !syncLast.value) return <Trayendo />;
   if (isEmpty.value && !settings.value.started)
     return (
       <section class="panel empty-start">
         <h1>Tu colección</h1>
-        <p>
-          Todavía no hay datos en este aparato. Si ya la usas en otro aparato, entra a tu cuenta y se trae sola. También puedes
-          restaurar un respaldo (.json) con tus cartas marcadas, hojas, Caja, precios y fotos.
-        </p>
+        <p>Todavía no tienes cartas. Empieza de cero, o restaura un respaldo (.json) con tus cartas marcadas, hojas, Caja, precios y fotos.</p>
+        <StartFresh />
         <div class="row">
-          {accountsReady && syncStatus.value === 'off' && (
-            <button class="btn primary" onClick={() => go('respaldo')}>
+          <button class="btn" onClick={() => go('respaldo')}>
+            Restaurar un respaldo
+          </button>
+          {accountsReady && !syncOn.value && (
+            <button class="btn" onClick={() => go('respaldo')}>
               Entrar a mi cuenta
             </button>
           )}
-          <button class={`btn${accountsReady && syncStatus.value === 'off' ? '' : ' primary'}`} onClick={() => go('respaldo')}>
-            Restaurar un respaldo
-          </button>
         </div>
-        <StartFresh />
       </section>
     );
   const col = collection.value;
