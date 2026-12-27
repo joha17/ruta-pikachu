@@ -6,8 +6,7 @@ import { download, makeBackup, markBackedUp } from '../backup';
 import { isNative } from '../native';
 import { nube } from '../nube';
 import { claudeCfg, loadClaudeCfg } from '../scan/claude';
-import { photoKeys } from '../store';
-import { leave, syncDest, syncMsg, syncNow, syncNowFromTap, syncStatus } from '../sync/engine';
+import { leave, photosOnlyHere, syncDest, syncMsg, syncNow, syncNowFromTap, syncStatus } from '../sync/engine';
 import { go } from '../ui/router';
 
 export function Salir({ onCancel }: { onCancel: () => void }) {
@@ -18,12 +17,14 @@ export function Salir({ onCancel }: { onCancel: () => void }) {
   const place = account ? 'tu cuenta' : 'tu Google Drive';
   // Este mensaje ya se vio: solo entonces se puede salir perdiendo lo que no subió.
   const [unsynced, setUnsynced] = useState(false);
+  const [photos, setPhotos] = useState(0);
 
   async function upload(fn: () => Promise<void>): Promise<boolean> {
     setBusy('subir');
     await fn();
     const ok = syncStatus.value === 'ok';
     setUnsynced(!ok);
+    setPhotos(await photosOnlyHere());
     setBusy('');
     return ok;
   }
@@ -60,13 +61,12 @@ export function Salir({ onCancel }: { onCancel: () => void }) {
     }
   }
 
-  const photos = account ? photoKeys.value.size : 0;
   const keys = [claudeCfg.value.key && 'tu clave de Claude', nube.value?.token && 'el token de GitHub de los avisos de Telegram'].filter(Boolean).join(' y ');
 
   return (
     <div class="sync-ask">
       <p>
-        <b>Este aparato queda en blanco.</b> Tus cartas y hojas siguen en {place}: al volver a {account ? 'entrar' : 'conectar'}, regresan.
+        <b>Este aparato queda en blanco.</b> Tus cartas, hojas y fotos siguen en {place}: al volver a {account ? 'entrar' : 'conectar'}, regresan.
       </p>
       {busy === 'subir' && <p class="hint">Subiendo lo último…</p>}
       {unsynced && !busy && (

@@ -74,6 +74,13 @@ export interface SyncState {
   /** Binder público: el archivo y cómo estaba la última vez que se subió (para no subirlo si no cambió). */
   pubId?: string;
   pubSig?: string;
+  /** Con una cuenta: fotos que ya están en la nube (huella → desde cuándo) y qué día se miró la lista completa. */
+  cloudPhotos?: CloudPhotos;
+}
+
+export interface CloudPhotos {
+  day: string;
+  at: Record<string, string>;
 }
 
 /** Respuesta de TCGdex guardada para no repetir llamadas (una por carta y día). */

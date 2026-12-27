@@ -16,7 +16,7 @@ export const SCOPE = 'https://www.googleapis.com/auth/drive.appdata';
 export const SCOPE_FILE = 'https://www.googleapis.com/auth/drive.file';
 /**
  * Clave para leer binders públicos sin iniciar sesión (ver config.ts). Está limitada a la web, así
- * que en la app Android no sirve: «Siguiendo» se esconde hasta tener una clave propia.
+ * que en la app Android no sirve: ahí solo se abren los binders publicados con una cuenta.
  */
 export const DRIVE_API_KEY: string = isNative ? '' : ((import.meta.env?.VITE_GOOGLE_API_KEY as string | undefined) || DRIVE_API_KEY_IN_CODE).trim();
 const API = 'https://www.googleapis.com/drive/v3';
@@ -292,6 +292,7 @@ export class Drive {
  * aquí se manda solo el origen (https://joha17.github.io/) para que Google la acepte.
  */
 export async function readPublic(id: string, f: Fetch = (...a) => fetch(...a)): Promise<string> {
+  if (isNative) throw new DriveError('Este binder todavía está en Google Drive y la app Android no puede abrirlo. Pídele a esa persona que lo publique con su cuenta, o míralo en la web.');
   if (!DRIVE_API_KEY) throw new DriveError('Falta la clave de Google para ver binders publicados (README, «Seguir el binder de otra persona»).');
   let r: Response;
   try {

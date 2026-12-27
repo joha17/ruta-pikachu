@@ -4,18 +4,19 @@
 import { useEffect, useState } from 'preact/hooks';
 import { say } from '../actions';
 import { followParam, followViews, follow, isFollowing, loadFollow, unfollow } from '../follow';
-import { agoText, followIdFrom, followLink, type PubProfile } from '../model/follow';
+import { accountPubUid, agoText, followIdFrom, followLink, type PubProfile } from '../model/follow';
 import { monthText } from '../model/profile';
 import { collection } from '../store';
-import { driveOn, pubMsg, pubPerm, startPublishing, stopPublishing, syncConfigured, syncDest, syncOn } from '../sync/engine';
+import { driveOn, pubMsg, pubPerm, startPublishing, stopPublishing, syncDest, syncOn } from '../sync/engine';
 import { DRIVE_API_KEY } from '../sync/drive';
+import { accountsReady } from '../sync/firebase';
 import { isNative, WEB_URL } from '../native';
 import { Avatar } from '../ui/Avatar';
 import { go } from '../ui/router';
 import { SharedBinder } from './Compartida';
 
-/** «Siguiendo» funciona solo con la clave de API para leer binders publicados (config.ts). */
-export const followReady = !!DRIVE_API_KEY;
+/** «Siguiendo» necesita poder leer binders publicados: de cuentas o con la clave de API de Drive (config.ts). */
+export const followReady = !!DRIVE_API_KEY || accountsReady;
 
 const appBase = () => (isNative ? WEB_URL : location.href.split('#')[0]!);
 
@@ -42,6 +43,10 @@ export function PublicarPanel() {
   const id = collection.value.pub;
   const [busy, setBusy] = useState(false);
   const link = id ? followLink(appBase(), id) : '';
+  const account = syncDest.value === 'cuenta';
+  const place = account ? 'tu cuenta' : 'tu Google Drive';
+  /** Se publicó desde el otro lado (Drive o cuenta) y aquí ya no se pone al día. */
+  const stale = !!id && syncOn.value && !!accountPubUid(id) !== account;
 
   async function run(fn: () => Promise<unknown>, ok: string) {
     setBusy(true);
@@ -64,25 +69,22 @@ export function PublicarPanel() {
             Publícalo para que tus amigos lo <b>sigan</b> y lo vean siempre al día, sin que tengas que mandar un enlace nuevo cada vez.
           </p>
           <p class="hint">
-            Se guarda como un archivo en tu Google Drive que cualquiera con el enlace puede ver: tus cartas, cuáles tienes y tu nombre y avatar.
-            Nunca precios, lo que pagaste ni tus fotos. Lo apagas cuando quieras y el archivo se borra.
+            Se guarda en {syncOn.value ? place : 'tu cuenta'} y cualquiera con el enlace puede ver tus cartas, cuáles tienes y tu nombre y avatar.
+            Nunca precios, lo que pagaste ni tus fotos. Lo apagas cuando quieras y se borra.
           </p>
-          {driveOn.value ? (
+          {syncOn.value ? (
             <button class="btn primary" data-sync-tap disabled={busy} onClick={() => void run(startPublishing, 'Tu binder ya está publicado.')}>
               {busy ? 'Publicando…' : 'Publicar mi binder'}
             </button>
           ) : (
             <>
               <p class="hint">
-                {syncOn.value
-                  ? 'Por ahora el binder público solo funciona sincronizando con Google Drive, no con una cuenta.'
-                  : 'Primero conecta Google Drive: tu binder público se guarda ahí y se pone al día con la sincronización.'}
+                Primero entra a tu cuenta: ahí se guarda tu binder público y se pone al día con la
+                sincronización.
               </p>
-              {!syncOn.value && (
-                <button class="btn" onClick={() => go('respaldo')} disabled={!syncConfigured}>
-                  Conectar Google Drive
-                </button>
-              )}
+              <button class="btn" onClick={() => go('respaldo')} disabled={!accountsReady}>
+                Entrar o crear una cuenta
+              </button>
             </>
           )}
         </>
@@ -90,10 +92,18 @@ export function PublicarPanel() {
         <>
           <p>
             <span class="pub-dot" aria-hidden="true" />{' '}
-            {syncDest.value === 'cuenta'
-              ? 'Publicado desde Google Drive. Este aparato usa una cuenta, así que ya no lo pone al día.'
+            {stale
+              ? `Publicado desde ${account ? 'Google Drive' : 'una cuenta'}. Este aparato usa ${place}, así que ya no lo pone al día.`
               : 'Publicado. Se pone al día solo cada vez que se sincroniza.'}
           </p>
+          {stale && (
+            <>
+              <p class="hint">{account ? 'Pásalo a tu cuenta. El enlace que ya compartiste sigue sirviendo: Google te pedirá permiso para dejarlo apuntando al nuevo.' : `Publícalo otra vez desde ${place}. El enlace cambia.`}</p>
+              <button class="btn primary" data-sync-tap disabled={busy} onClick={() => void run(startPublishing, 'Listo: tu binder ya se publica desde aquí.')}>
+                {busy ? 'Publicando…' : `Publicar desde ${place}`}
+              </button>
+            </>
+          )}
           <input class="pub-link" readOnly value={link} aria-label="Enlace para seguir tu binder" onFocus={(e) => e.currentTarget.select()} />
           <div class="row">
             <button class="btn primary" onClick={() => void shareOrCopy(link, 'Mi binder')}>
@@ -106,7 +116,7 @@ export function PublicarPanel() {
               class="btn quiet"
               data-sync-tap
               disabled={busy}
-              onClick={() => void run(stopPublishing, 'Listo: tu binder ya no está publicado y el archivo se borró de Drive.')}
+              onClick={() => void run(stopPublishing, 'Listo: tu binder ya no está publicado y se borró.')}
             >
               {busy ? 'Un momento…' : 'Dejar de publicar'}
             </button>

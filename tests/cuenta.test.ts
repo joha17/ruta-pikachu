@@ -50,14 +50,25 @@ class FakeFirebase {
       ? (JSON.parse(String(init.body)) as { writes: Array<{ update: { name: string; fields: unknown }; currentDocument: { exists?: boolean; updateTime?: string } }> }).writes[0]!
       : null;
     const path = write ? `/v1/${write.update.name}` : decodeURIComponent(u.pathname);
-    const uid = /\/users\/([^/]+)\/files/.exec(path)![1];
+    const pub = /\/binders\/([^/]+)$/.exec(path)?.[1];
+    if (pub) {
+      const d = this.docs.get(path);
+      const token = (init.headers as Record<string, string> | undefined)?.Authorization;
+      if (!write && (init.method ?? 'GET') === 'GET') return d ? Response.json(d) : fail(404, 'no', 'NOT_FOUND');
+      if (token !== `Bearer id-${pub}`) return fail(403, 'no', 'PERMISSION_DENIED');
+      if (!write) return this.docs.delete(path), Response.json({});
+      if (write.currentDocument?.exists && !d) return fail(404, 'no', 'NOT_FOUND');
+      this.docs.set(path, { name: path, fields: write.update.fields, createTime: '', updateTime: '' });
+      return Response.json({ writeResults: [{}] });
+    }
+    const uid = /\/users\/([^/]+)\/(?:files|photos)/.exec(path)![1];
     if ((init.headers as Record<string, string>).Authorization !== `Bearer id-${uid}`) return fail(403, 'no', 'PERMISSION_DENIED');
     const m = init.method ?? 'GET';
-    if (path.endsWith('/files')) return Response.json({ documents: [...this.docs.values()].filter((d) => d.name.startsWith(path)) });
+    if (/\/(files|photos)$/.test(path)) return Response.json({ documents: [...this.docs.values()].filter((d) => d.name.startsWith(path)) });
     const d = this.docs.get(path);
     if (m === 'DELETE') return this.docs.delete(path), Response.json({});
     if (m === 'GET') return d ? Response.json(d) : fail(404, 'no', 'NOT_FOUND');
-    const { exists, updateTime: at } = write!.currentDocument;
+    const { exists, updateTime: at } = write!.currentDocument ?? {};
     if (exists === false && d) return fail(409, 'ya', 'ALREADY_EXISTS');
     if ((exists || at) && !d) return fail(404, 'no', 'NOT_FOUND');
     if (at && d!.updateTime !== at) return fail(400, 'cambió', 'FAILED_PRECONDITION');
@@ -68,20 +79,45 @@ class FakeFirebase {
   };
 }
 
-/** Se corre justo antes de cada petición (para simular otro aparato a la vez). */
-let before: ((url: string, init?: RequestInit) => Promise<void>) | null = null;
+/** Google Drive de una persona que ya lo usaba: carpeta oculta de la app y su binder público. */
+const gdrive = new Map<string, { name: string; data: Blob; pub?: boolean }>();
+async function driveFetch(u: URL, init: RequestInit = {}): Promise<Response> {
+  const id = /\/files\/([^/?]+)/.exec(u.pathname)?.[1];
+  const f = id ? gdrive.get(id) : undefined;
+  if (!(init.headers as Record<string, string> | undefined)?.Authorization) return f?.pub ? new Response(f.data) : new Response('', { status: 404 });
+  if (!id) return Response.json({ files: [...gdrive].filter(([, x]) => !x.pub).map(([k, x]) => ({ id: k, name: x.name, createdTime: '2026-01-01T00:00:00Z' })) });
+  if (!f) return new Response('', { status: 404 });
+  if (init.method === 'PATCH') f.data = new Blob([await new Response(init.body as BodyInit).arrayBuffer()]);
+  return init.method === 'PATCH' ? Response.json({ id }) : new Response(f.data);
+}
+function googleSignIn(): void {
+  const scope = 'https://www.googleapis.com/auth/drive.appdata https://www.googleapis.com/auth/drive.file';
+  (window as unknown as { google: unknown }).google = {
+    accounts: {
+      oauth2: {
+        initTokenClient: (c: { callback: (r: unknown) => void }) => ({ requestAccessToken: () => c.callback({ access_token: 'tok', expires_in: 3600, scope }) }),
+      },
+    },
+  };
+}
+
+/** Se corre justo antes de cada petición (para simular otro aparato a la vez, o un fallo si devuelve algo). */
+let before: ((url: string, init?: RequestInit) => Promise<Response | void>) | null = null;
 
 beforeAll(() => {
   const base = EMU ? realFetch : new FakeFirebase().fetch;
   vi.stubEnv('VITE_FIREBASE_API_KEY', 'clave');
   vi.stubEnv('VITE_FIREBASE_PROJECT', 'demo-ruta');
+  vi.stubEnv('VITE_GOOGLE_API_KEY', 'clave-de-prueba');
   if (EMU) vi.stubEnv('VITE_FIREBASE_EMU', EMU);
   vi.stubGlobal('window', new EventTarget());
   vi.stubGlobal('document', Object.assign(new EventTarget(), { visibilityState: 'visible' }));
   vi.stubGlobal('navigator', { onLine: true });
   vi.stubGlobal('fetch', async (i: string, init?: RequestInit) => {
-    await before?.(String(i), init);
-    return base(i, init);
+    const forced = await before?.(String(i), init);
+    if (forced) return forced;
+    const u = new URL(String(i));
+    return u.hostname === 'www.googleapis.com' ? driveFetch(u, init) : base(i, init);
   });
 });
 afterAll(() => {
@@ -97,6 +133,7 @@ async function device() {
   const actions = await import('../src/actions');
   const eng = await import('../src/sync/engine');
   const fb = await import('../src/sync/firebase');
+  const follow = await import('../src/follow');
   await store.boot();
   await db.db();
   const edit = async (fn: Parameters<typeof actions.act>[0]) => {
@@ -104,13 +141,13 @@ async function device() {
     await store.flush();
   };
   const own = (k: string) => edit((c) => void actions.ops.toggle(c, {}, k));
-  return { store, db, actions, eng, fb, edit, own, owned: () => Object.keys(store.collection.value.owned).sort() };
+  return { store, db, actions, eng, fb, follow, edit, own, owned: () => Object.keys(store.collection.value.owned).sort() };
 }
 
 const mail = (n: string) => `${n}-${Date.now()}@ejemplo.com`;
 
 describe('cuentas', () => {
-  it('dos aparatos con la misma cuenta se juntan, y las fotos se quedan en cada uno', async () => {
+  it('dos aparatos con la misma cuenta se juntan, con sus fotos', async () => {
     const email = mail('ana');
     const cel = await device();
     await cel.own('p:5');
@@ -125,7 +162,8 @@ describe('cuentas', () => {
     await pc.eng.connectAccount(await pc.fb.signInEmail(email, 'clave-larga'));
     expect(pc.eng.syncStatus.value).toBe('ok');
     expect(pc.owned()).toEqual(['p:5', 'p:6']);
-    expect(await pc.db.photoKeys()).toEqual([]);
+    expect(await (await pc.db.getPhoto('p:5'))!.blob.text()).toBe('foto');
+    expect(await cel.eng.photosOnlyHere()).toBe(0);
 
     await pc.own('p:5'); // la quita
     await pc.eng.syncNow();
@@ -173,6 +211,9 @@ describe('cuentas', () => {
     await expect(spy.read('coleccion.json')).rejects.toThrow(/permiso/);
     await expect(spy.write('coleccion.json', new Blob(['x']))).rejects.toThrow(/permiso/);
     await expect(spy.remove('coleccion.json')).rejects.toThrow(/permiso/);
+    await expect(spy.all('photos')).rejects.toThrow(/permiso/);
+    await expect(spy.photo('a'.repeat(32))).rejects.toThrow(/permiso/);
+    await expect(spy.putPhoto('a'.repeat(32), new Blob(['x']))).rejects.toThrow(/permiso/);
   });
 
   it.runIf(EMU)('las reglas solo aceptan los archivos de la app', async () => {
@@ -181,6 +222,7 @@ describe('cuentas', () => {
     const mine = new a.fb.Cloud(s.account.uid, s.token.access);
     await expect(mine.create('otra-cosa.json', new Blob(['x']))).rejects.toThrow(/permiso/);
     await expect(mine.create('precios.json', new Blob(['{}']))).resolves.toBe('precios.json');
+    await expect(mine.putPhoto('no-es-huella', new Blob(['x']))).rejects.toThrow(/permiso/);
   });
 
   it('borrar la cuenta borra la nube, deja lo del aparato y otro aparato abierto no la vuelve a subir', async () => {
@@ -274,6 +316,129 @@ describe('cuentas', () => {
     expect(await d.db.photoKeys()).toEqual(['p:3']);
     await viejo.eng.syncNow();
     expect(viejo.owned()).toEqual(['p:2', 'p:3']);
+    expect(await viejo.db.photoKeys()).toEqual(['p:3']);
+  });
+
+  it('una foto que otro aparato sube después llega aunque ya se haya mirado la lista del día, y borrarla la borra en todos', async () => {
+    const email = mail('kike');
+    const a = await device();
+    await a.eng.connectAccount(await a.fb.signUp(email, 'clave-larga'));
+    const b = await device();
+    await b.eng.connectAccount(await b.fb.signInEmail(email, 'clave-larga'));
+    await a.actions.savePhoto('p:9', new Blob(['nueva'], { type: 'image/jpeg' }));
+    expect(await a.eng.photosOnlyHere()).toBe(1);
+    // Si la foto no se puede subir, la colección se sincroniza igual y la foto queda para después.
+    before = async (url, init) => {
+      if (url.endsWith(':commit') && String(init?.body).includes('/photos/')) return new Response('', { status: 429 });
+    };
+    await a.own('p:9');
+    await a.eng.syncNow();
+    before = null;
+    expect(a.eng.syncStatus.value).toBe('ok');
+    expect(a.eng.syncMsg.value).toMatch(/1 foto no se pudo subir/);
+    await b.eng.syncNow();
+    expect(b.owned()).toEqual(['p:9']);
+    expect(b.eng.syncMsg.value).toMatch(/Falta 1 foto/);
+    await a.eng.syncNow();
+    expect(await a.eng.photosOnlyHere()).toBe(0);
+    await b.eng.syncNow();
+    expect(await (await b.db.getPhoto('p:9'))!.blob.text()).toBe('nueva');
+    await b.actions.removePhoto('p:9');
+    await b.eng.syncNow();
+    await a.eng.syncNow();
+    expect(await a.db.photoKeys()).toEqual([]);
+  });
+
+  it('con la cuenta abierta se trae lo de Google Drive, y el enlace viejo del binder sigue abriendo', async () => {
+    googleSignIn();
+    const src = await device();
+    await src.own('p:11');
+    const merge = await import('../src/sync/merge');
+    const h = await src.eng.hashBlob(new Blob(['de drive']));
+    const old = 'pubAbCdEfGhIjKlMnOpQrStUvWxYz';
+    const col = { ...src.store.collection.value, pub: old };
+    const doc = merge.baseline(merge.explode(col, { 'p:11': { h, type: 'image/jpeg', from: 'scan', added: '2026-01-01' } }), merge.seqsOf(col));
+    gdrive.set('d1', { name: 'coleccion.json', data: new Blob([JSON.stringify(doc)]) });
+    gdrive.set('d2', { name: `foto-${h}`, data: new Blob(['de drive']) });
+    gdrive.set(old, { name: 'ruta-pikachu-binder-publico.json', data: new Blob(['{}']), pub: true });
+
+    const a = await device();
+    await a.own('p:12');
+    const s = await a.fb.signUp(mail('lola'), 'clave-larga');
+    await a.eng.connectAccount(s);
+    await a.eng.importDrive();
+    expect(a.owned()).toEqual(['p:11', 'p:12']);
+    expect(await (await a.db.getPhoto('p:11'))!.blob.text()).toBe('de drive');
+    expect(await a.eng.photosOnlyHere()).toBe(0);
+    expect(a.store.collection.value.pub).toBe(old);
+
+    await a.eng.startPublishing();
+    expect(a.eng.pubMsg.value).toBe('');
+    expect(await gdrive.get(old)!.data.text()).toBe(JSON.stringify({ mv: `cuenta-${s.account.uid}` }));
+    const amigo = await device();
+    await amigo.follow.loadFollow(old);
+    expect(amigo.follow.followViews.value[old]).toMatchObject({ st: 'ok', b: { own: 2 } });
+
+    // Volver a traerlo no cambia el binder que ya está en la cuenta.
+    await a.eng.importDrive();
+    expect(a.store.collection.value.pub).toBe(`cuenta-${s.account.uid}`);
+  });
+
+  it('publicar el binder con la cuenta: otro lo sigue sin cuenta, se pone al día y se deja de publicar', async () => {
+    const email = mail('juli');
+    const cel = await device();
+    await cel.edit((c) => void (c.profile = { name: 'Juli', avatar: 25, about: 'Hola' }));
+    await cel.own('p:5');
+    const s = await cel.fb.signUp(email, 'clave-larga');
+    await cel.eng.connectAccount(s);
+    const id = await cel.eng.startPublishing();
+    expect(id).toBe(`cuenta-${s.account.uid}`);
+    await cel.store.flush();
+    await cel.eng.syncNow();
+
+    // El segundo aparato de la misma persona también lo pone al día.
+    const pc = await device();
+    await pc.eng.connectAccount(await pc.fb.signInEmail(email, 'clave-larga'));
+    expect(pc.store.collection.value.pub).toBe(id);
+    await pc.own('p:6');
+    await pc.eng.syncNow();
+    expect(pc.eng.pubMsg.value).toBe('');
+
+    const amigo = await device();
+    await amigo.follow.loadFollow(id);
+    const v = amigo.follow.followViews.value[id];
+    expect(v).toMatchObject({ st: 'ok', b: { own: 2, who: { n: 'Juli', a: 25 } }, prof: { ab: 'Hola' } });
+    amigo.follow.follow(id, { n: 'Juli', a: 25 });
+    expect(amigo.follow.isFollowing(id)).toBe(true);
+
+    // Nadie más lo puede cambiar ni borrar.
+    const eva = await amigo.fb.signUp(mail('eva2'), 'clave-larga');
+    const spy = new amigo.fb.Cloud(s.account.uid, eva.token.access);
+    await expect(spy.putBinder('{}', true)).rejects.toThrow(/permiso/);
+    await expect(spy.removeBinder()).rejects.toThrow(/permiso/);
+
+    // Sin conexión no se puede dejar de publicar: el botón sigue ahí.
+    before = async () => {
+      throw new TypeError('Failed to fetch');
+    };
+    await expect(cel.eng.stopPublishing()).rejects.toThrow(/No se pudo dejar de publicar/);
+    before = null;
+    expect(cel.store.collection.value.pub).toBe(id);
+
+    await cel.eng.stopPublishing();
+    expect(cel.store.collection.value.pub).toBeUndefined();
+    await pc.own('p:7');
+    await pc.eng.syncNow();
+    expect(pc.store.collection.value.pub).toBeUndefined();
+    await amigo.follow.loadFollow(id, true);
+    expect(amigo.follow.followViews.value[id]).toMatchObject({ st: 'err', msg: expect.stringMatching(/ya no está publicado/) });
+
+    // Publicar otra vez da el mismo enlace; al borrar la cuenta desaparece.
+    expect(await cel.eng.startPublishing()).toBe(id);
+    await expect(cel.fb.readBinder(s.account.uid)).resolves.toContain('Juli');
+    await cel.eng.deleteAccount(await cel.fb.signInEmail(email, 'clave-larga'));
+    expect(cel.store.collection.value.pub).toBeUndefined();
+    await expect(cel.fb.readBinder(s.account.uid)).rejects.toThrow(/ya no está publicado/);
   });
 
   it('errores de siempre, en español', async () => {
